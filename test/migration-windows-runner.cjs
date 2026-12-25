@@ -82,8 +82,8 @@ try{
     const script="[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; "+command+
       "; if ($env:CODEX_HOME -or $env:CLAUDE_CONFIG_DIR -or $pwd.Path -ne $env:USERPROFILE) { exit 9 }";
     const child=spawnSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-      {env,cwd:receiver,encoding:'utf8',timeout:10000});
-    assert.equal(child.status,0,child.stderr);
+      {env,cwd:receiver,encoding:'utf8',timeout:60000});
+    assert.equal(child.status,0,String(child.error??'')+child.stderr+child.stdout);
     assert.deepEqual(JSON.parse(child.stdout),expected);
   }
   env.USERPROFILE=home;

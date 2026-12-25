@@ -61,7 +61,16 @@ test('portable history is local only, private, searchable, and survives a local 
   const result=await pack();
   expect(result).toMatchObject({sessions:1,messages:2,encrypted:false});
   expect(existsSync(join(source,'history'))).toBeFalse();
-  expect(statSync(file).mode&0o777).toBe(0o600);
+  if(process.platform==='win32'){
+    // Windows exposes synthetic POSIX bits. Check the inherited DACL against
+    // a new sibling. The user still needs a private export directory.
+    const sibling=join(root,'control');writeFileSync(sibling,'');
+    const acl=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      "$ErrorActionPreference='Stop'; $a=[IO.File]::GetAccessControl($env:EXPORT_FILE); $b=[IO.File]::GetAccessControl($env:CONTROL_FILE); "+
+      "if (!$a.Access.Count -or $a.AreAccessRulesProtected -or $a.GetSecurityDescriptorSddlForm('Access') -ne $b.GetSecurityDescriptorSddlForm('Access')) { exit 1 }"],
+      {env:{...process.env,EXPORT_FILE:file,CONTROL_FILE:sibling},encoding:'utf8',timeout:30000});
+    expect(acl.status,acl.stderr).toBe(0);
+  }else expect(statSync(file).mode&0o777).toBe(0o600);
   const data=gunzipSync(readFileSync(file)).toString();
   expect(data).not.toContain('DO_NOT_SEND');
   expect(data).not.toContain(source);

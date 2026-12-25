@@ -67,7 +67,7 @@ function narrowModule(path: string, source: string): string | undefined {
 
 function labels(text: string, input: string, prefix: string): string {
   return text.replace(/^\/\/ (.+\.[cm]?[jt]s)$/gm, (line, source: string) => {
-    const path = relative(input, resolve(source));
+    const path = relative(input, resolve(source)).replaceAll('\\', '/');
     return path && !path.startsWith('..') && !isAbsolute(path) ? `// ${prefix}${path}` : line;
   });
 }
@@ -100,7 +100,7 @@ for (const harness of ['pi', 'dsh'] as const) {
         return { path: existsSync(join(path, 'index.ts')) ? join(path, 'index.ts') : path };
       });
       builder.onLoad({ filter: /\.ts$/ }, args => {
-        const path = relative(upstream, args.path);
+        const path = relative(upstream, args.path).replaceAll('\\', '/');
         if (path.startsWith('..') || path.includes('node_modules/')) throw new Error(`External source in projection: ${path}`);
         const contents = narrowModule(path, read(upstream, path));
         if (contents !== undefined) return { contents, loader: 'ts' };
