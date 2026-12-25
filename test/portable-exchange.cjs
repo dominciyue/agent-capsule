@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { dirname, join, resolve } = require('node:path');
 
@@ -70,6 +70,10 @@ try {
     assert.equal(readFileSync(join(restored.workspace,'子目录','笔记.md'),'utf8'),note);
     assert.deepEqual(readFileSync(join(restored.workspace,'data.bin')),binary);
     assert.ok(!existsSync(join(restored.workspace,'.env')));
+    if(source==='win32' && process.platform!=='win32'){
+      assert.equal(statSync(join(restored.workspace,'子目录')).mode&0o777,0o700);
+      assert.equal(statSync(join(restored.workspace,'data.bin')).mode&0o777,0o600);
+    }
     const claude=run(['load',archive,'--to','claude','--isolated-state','--into',join(root,'接收 B')]);
     const transcript=readFileSync(claude.session,'utf8');
     assert.match(transcript,/继续测试 🌍/);

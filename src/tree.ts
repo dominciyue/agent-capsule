@@ -274,7 +274,10 @@ export function snapshotTree(store: Store, root: string, report: TreeReport, sco
     const after = prefix ? lstatSync(directory,{bigint:true}) : statSync(directory,{bigint:true});
     if (!after.isDirectory() || !sameFileStat(directoryStat,after)) throw new Error(`Directory changed during capture ${directory}`);
     if (prefix) allocations?.set(prefix,total);
-    return store.putJson({kind:'tree', mode:Number(directoryStat.mode & 0o777n), entries} satisfies TreeNode);
+    // The synthetic Windows directory mode (often 0666) is not traversable
+    // on Unix. A private directory is the portable default for an NTFS ACL.
+    const mode=process.platform==='win32'?0o700:Number(directoryStat.mode & 0o777n);
+    return store.putJson({kind:'tree', mode, entries} satisfies TreeNode);
   };
   const tree=visit(absoluteRoot);
   if(policy && !include){

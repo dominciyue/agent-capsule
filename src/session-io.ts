@@ -51,17 +51,24 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   const fd = openSync(path, 'r');
   try {
     const before = fstatSync(fd, { bigint: true });
+    // A same-size rewrite can share the last NTFS timestamp tick with the
+    // original. Recheck bytes for recently written files in bounded memory.
+    const floor=BigInt(Date.now()-1000)*1_000_000n;
+    const recent=process.platform==='win32' && (before.mtimeNs>=floor || before.ctimeNs>=floor);
+    const digest=recent?createHash('sha256'):undefined;
     const bytes = Buffer.allocUnsafe(64 * 1024);
     let length: number;
     while ((length = readSync(fd, bytes, 0, bytes.length, null)) > 0) {
       progressTick();
-      yield bytes.subarray(0,length);
+      const block=bytes.subarray(0,length);
+      digest?.update(block);
+      yield block;
     }
     const after = fstatSync(fd, { bigint: true });
     // Compare like-for-like metadata. On Windows the fast path for stat(path)
     // can disagree with handle-based fstat even for an unchanged file. A new
     // handle also detects replacement of the name while the first was open.
-    const current = process.platform==='win32' ? currentHandleStat(path) : statSync(path, { bigint: true });
+    const current = process.platform==='win32' ? currentHandleStat(path,digest?.digest(),before.size) : statSync(path, { bigint: true });
     if (
       before.dev !== after.dev ||
       before.ino !== after.ino ||
@@ -81,9 +88,22 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   }
 }
 
-function currentHandleStat(path:string){
+function currentHandleStat(path:string,expected:Buffer|undefined,size:bigint){
   const fd=openSync(path,'r');
-  try{return fstatSync(fd,{bigint:true});}
+  try{
+    if(expected){
+      const hash=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);
+      let length:number,total=0n;
+      while((length=readSync(fd,buffer,0,buffer.length,null))>0){
+        progressTick();
+        total+=BigInt(length);
+        if(total>size)throw new SessionChangedError();
+        hash.update(buffer.subarray(0,length));
+      }
+      if(total!==size || !expected.equals(hash.digest()))throw new SessionChangedError();
+    }
+    return fstatSync(fd,{bigint:true});
+  }
   finally{closeSync(fd);}
 }
 

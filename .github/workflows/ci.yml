@@ -145,6 +145,9 @@ jobs:
           test/distribution.test.ts test/windows-paths.test.ts test/harness-adapters.test.ts test/codex-shell-trace.test.ts
           test/restore-history.test.ts test/history-transfer.test.ts test/dsh-sqlite.test.ts test/t3code-database.test.ts
           test/history-takeout.test.ts test/store-maintenance.test.ts test/session-format-smoke.test.ts test/session-format-docs.test.ts
+          test/history-collect.test.ts test/history-search.test.ts test/history-read.test.ts test/history-web.test.ts
+          test/history-browser.test.ts test/history-agentsview.test.ts test/session-discovery.test.ts
+          test/session-stream.test.ts test/source-only-tool-history.test.ts
 
   receive-windows:
     needs: windows
