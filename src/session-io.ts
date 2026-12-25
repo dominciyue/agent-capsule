@@ -68,7 +68,7 @@ export function* fileBuffers(path: string): Generator<Buffer> {
     // Compare like-for-like metadata. On Windows the fast path for stat(path)
     // can disagree with handle-based fstat even for an unchanged file. A new
     // handle also detects replacement of the name while the first was open.
-    const current = process.platform==='win32' ? currentHandleStat(path,digest?.digest(),before.size) : statSync(path, { bigint: true });
+    const current = statForHandle(path,digest?.digest(),before.size);
     if (
       before.dev !== after.dev ||
       before.ino !== after.ino ||
@@ -88,10 +88,11 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   }
 }
 
-function currentHandleStat(path:string,expected:Buffer|undefined,size:bigint){
+export function statForHandle(path:string,expected?:Buffer,size?:bigint){
+  if(process.platform!=='win32')return statSync(path,{bigint:true});
   const fd=openSync(path,'r');
   try{
-    if(expected){
+    if(expected && size!==undefined){
       const hash=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);
       let length:number,total=0n;
       while((length=readSync(fd,buffer,0,buffer.length,null))>0){
