@@ -9,7 +9,7 @@ const { dirname, join, resolve } = require('node:path');
 const [, , mode, packageRoot, file, source] = process.argv;
 assert.ok(['send','receive'].includes(mode) && packageRoot && file, 'send|receive <package> <archive> [source OS]');
 const cli = resolve(packageRoot, 'lib/bin.cjs'), archive = resolve(file);
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'exchange-')));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'exchange-')));
 const project = join(root, '项目 A'), home = join(root, '用户 B');
 const env = {
   HOME:home, USERPROFILE:home, CAPSULE_HOME:join(home,'.capsule'), CODEX_HOME:join(home,'.codex'),
@@ -25,6 +25,7 @@ function run(args, status=0) {
 try {
   mkdirSync(home);
   mkdirSync(join(project,'子目录'),{recursive:true});
+  writeFileSync(join(project,'package.json'),'{"private":true}\n');
   if (mode==='send') {
     const id=randomUUID(), timestamp='2026-11-26T10:02:00.000Z';
     const session=join(env.CODEX_HOME,'sessions','2026','11','26','rollout-2026-11-26T10-02-00-'+id+'.jsonl');
@@ -41,7 +42,8 @@ try {
     writeFileSync(join(project,'子目录','笔记.md'),note);
     writeFileSync(join(project,'data.bin'),binary);
     writeFileSync(join(project,'.env'),'EXCLUDED=test');
-    assert.equal(run(['sessions']).sessions[0].id,id);
+    const listed=run(['sessions']);
+    assert.equal(listed.sessions[0]?.id,id,JSON.stringify(listed));
     run(['save','1','-w','used','-I',join('子目录','笔记.md'),'-I','data.bin','-o',archive]);
     assert.ok(existsSync(archive));
   } else {
@@ -50,7 +52,7 @@ try {
     const load=path=>['load',path,'--to','codex','--isolated-state','--into',dest];
     const broken=join(root,'truncated.capsule');
     writeFileSync(broken,readFileSync(archive).subarray(0,64));
-    assert.ok(run(load(broken),1).error);
+    assert.match(run(load(broken),1).error,/truncated/i);
     assert.ok(!existsSync(dest));
     const restored=run(load(archive));
     assert.equal(restored.platform.source.os,source);
@@ -64,6 +66,12 @@ try {
     assert.equal(readFileSync(join(restored.workspace,'子目录','笔记.md'),'utf8'),note);
     assert.deepEqual(readFileSync(join(restored.workspace,'data.bin')),binary);
     assert.ok(!existsSync(join(restored.workspace,'.env')));
+    const claude=run(['load',archive,'--to','claude','--isolated-state','--into',join(root,'接收 B')]);
+    const transcript=readFileSync(claude.session,'utf8');
+    assert.match(transcript,/继续测试 🌍/);
+    assert.match(transcript,/验证文件/);
+    assert.equal(readFileSync(join(claude.workspace,'子目录','笔记.md'),'utf8'),note);
+    if (restored.platform.changed) assert.ok(transcript.includes(restored.platform.notice));
   }
   console.log(mode,source??'',process.platform,process.arch,process.version,'passed');
 } finally {

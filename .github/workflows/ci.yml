@@ -138,6 +138,8 @@ jobs:
           bun run build
       - name: Storage, Git, workspace and cross-platform paths
         if: matrix.node == '24'
+        env:
+          AGENT_GO_TEST_TMP: ${{ runner.temp }}
         run: >-
           bun test --timeout 30000 test/core.test.ts test/graph-seal.test.ts test/workspace-selection.test.ts
           test/distribution.test.ts test/windows-paths.test.ts test/harness-adapters.test.ts test/codex-shell-trace.test.ts

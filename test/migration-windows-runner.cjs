@@ -2,13 +2,14 @@
 // No real profiles, models, remote hosts, or client executables are used.
 const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
-const {mkdirSync,mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync}=require('node:fs');
+const {mkdirSync,mkdtempSync,writeFileSync,readFileSync,existsSync,realpathSync,rmSync}=require('node:fs');
 const {join,resolve,dirname}=require('node:path');
 const {tmpdir}=require('node:os');
 const {randomUUID}=require('node:crypto');
 assert.equal(process.platform,'win32');
 const cli=resolve(process.argv[2]||'.','lib/bin.cjs');
-const root=mkdtempSync(join(tmpdir(),'cap-local-'));
+// PowerShell and Node may expand the runner's 8.3 TEMP alias differently.
+const root=realpathSync.native(mkdtempSync(join(tmpdir(),'cap-local-')));
 const home=join(root,"用户 O'Brien"),project=join(root,"项目 A's [source]");
 const dest=join(root,'新目录'),archive=join(root,"项目 A's.capsule");
 const env={USERPROFILE:home,SystemRoot:process.env.SystemRoot,COMSPEC:process.env.ComSpec,
@@ -36,7 +37,8 @@ try{
   const original=rows.map(row=>JSON.stringify({timestamp,...row})+'\r\n').join('');
   writeFileSync(session,original);
   assert.equal(run(['doctor']).platform.os,'win32');
-  assert.equal(run(['sessions']).sessions[0].id,id);
+  const listed=run(['sessions']);
+  assert.equal(listed.sessions[0]?.id,id,JSON.stringify(listed));
   const receipt=run(['save','1','-t','demo','-w','used','-I','dir\\中文.md','-o',archive]);
   assert.ok(existsSync(archive));
   assert.match(receipt.openCommand,/cap\.cmd load .*A''s\.capsule' --to codex/);
@@ -79,8 +81,8 @@ try{
   for(const [command,expected] of [[claude.resume,[dest,claude.claudeHome,'--resume',claude.sessionId]],
     [moved.resume,[dest,moved.restored.codexHome,'resume',moved.restored.sessionId]]]){
     const pwsh=join(env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
-    const script="[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; "+command+
-      "; if ($env:CODEX_HOME -or $env:CLAUDE_CONFIG_DIR -or $pwd.Path -ne $env:USERPROFILE) { exit 9 }";
+    const script="[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; $before=$pwd.Path; "+command+
+      "; if ($env:CODEX_HOME -or $env:CLAUDE_CONFIG_DIR -or $pwd.Path -ne $before) { exit 9 }";
     const child=spawnSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
       {env,cwd:receiver,encoding:'utf8',timeout:60000});
     assert.equal(child.status,0,String(child.error??'')+child.stderr+child.stdout);
