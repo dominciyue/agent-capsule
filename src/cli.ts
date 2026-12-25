@@ -22,7 +22,7 @@ import {CliProgress} from './cli-progress.ts';
 import {resultText} from './cli-result.ts';
 import {progress} from './progress.ts';
 import { sessionSearchRoot, resolveWorkspace, assertSessionUnchanged, type DiscoveredSession } from './session-discovery.ts';
-import { defaultSaveRef, unusedRef, storeDirectory, storePath as resolveStorePath, restoreDestination, resumeCommand, shellWord, workspaceReference } from './cli-paths.ts';
+import { defaultSaveRef, unusedRef, storeDirectory, storePath as resolveStorePath, restoreDestination, resumeCommand, workspaceReference, localLoadCommand } from './cli-paths.ts';
 import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
@@ -32,7 +32,7 @@ import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
 import {packageRoot} from './integration-files.ts';
-import {windowsHelp} from './history/windows.ts';
+import {windowsCommands,windowsHelp} from './history/windows.ts';
 import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
@@ -102,13 +102,19 @@ try {
   const [verb, argument] = positionals;
   const command = activeCommand = commandVerb(verb);
   if(process.platform==='win32'){
-    if(!command && !values.version || values.help && !['recall','history'].includes(command)){
+    if(!command && !values.version || values.help && (!windowsCommands.has(command)||command==='setup')){
       await printOutput(windowsHelp);
       process.exit(0);
     }
-    if(command && !['version','recall','history','setup'].includes(command) ||
-       command==='setup' && (values.pi||values['dsh-desktop']||values['dsh-profile']))
+    if(command && !windowsCommands.has(command) ||
+       command==='setup' && (values.pi||values['pi-roam']||values['dsh-desktop']||values['dsh-profile']))
       throw new CliUsageError(windowsHelp);
+    if(!values.help && (command==='load'||command==='move')){
+      if(values.host || values.from || command==='load' && /^https?:\/\//i.test(argument??''))
+        throw new CliUsageError('Remote migration requires WSL2. Select a local .capsule file or image.');
+      if(!['codex','claude'].includes(String(values.to??values.target)))
+        throw new CliUsageError('Native Windows migration requires --to codex or --to claude. Other receivers require WSL2.');
+    }
   }
   if(!['update','setup','history','recall'].includes(command))startUpdateNotifier({version});
   if (values.help && !verb)validateFlags(command,argument,tokens.filter(t=>t.kind!=='option'||!['help','all'].includes(t.name)));
@@ -611,7 +617,7 @@ try {
       archiveAttempt={path:archive};
       const bundle=await createBundle(store,argument,archive,optional('base'),{force:!!values.force});
       archiveAttempt=undefined;
-      result={name:argument,ref:argument,image:bundle.image,bundle,archive,openCommand:'cap load '+shellWord(output)};
+      result={name:argument,ref:argument,image:bundle.image,bundle,archive,openCommand:localLoadCommand(output)};
       break;
     }
     case 'save': {
@@ -658,7 +664,7 @@ try {
         const bundle=archive?await createBundle(store,saved.image,archive,base,{force:!!values.force}):undefined;
         archiveAttempt=undefined;
         result={...saved,name:saved.ref,savedPath:join(store.root,'refs',saved.ref),archive,bundle,
-          openCommand:'cap load '+shellWord(output??saved.ref)};
+          openCommand:localLoadCommand(output??saved.ref,undefined,original.harness)};
         break;
       }
       const source=argument;
@@ -699,13 +705,13 @@ try {
       if(output)archiveAttempt={path:resolve(output),saved:{name:ref,image:saved.image},shareReview:saved.shareReview};
       const bundle=output?await createBundle(store,saved.image,resolve(output),base,{force:!!values.force}):undefined;
       archiveAttempt=undefined;
-      const storeFlag=optional('store')?' --store '+shellWord(store.root):'';
+      const selectedStore=optional('store')?store.root:undefined;
       result={...saved,estimate:summary,...(confirmed?.renamedFrom?{renamedFrom:confirmed.renamedFrom}:{}),savedPath:join(store.root,'refs',ref),name:ref,
         source:'members' in saved?{workspace:options.workspace}:
           {harness:options.harness,...(options.record?.bridge?{nativeProvider:options.record.bridge.harness}:{}),version:store.image(saved.image).harnessVersion,session:options.session,...(options.record?{id:options.record.id}:{}),workspace:options.workspace},
         ...(output && bundle?{archive:resolve(output),bundle}:{}),
-        openCommand:'cap load '+shellWord(output??ref)+(output?'':storeFlag),
-        loadCommand:'capsule load '+shellWord(ref)+storeFlag};
+        openCommand:localLoadCommand(output??ref,output?undefined:selectedStore,options.harness),
+        loadCommand:localLoadCommand(ref,selectedStore,options.harness,'capsule')};
       break;
     }
     case 'import': {

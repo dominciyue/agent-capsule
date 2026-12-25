@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Harness } from './types.ts';
+import {powerShellCommand,powerShellWord} from './history/windows.ts';
 
 export function capsuleHome(): string {
   const configured = process.env.CAPSULE_HOME || process.env.AGENT_GO_HOME;
@@ -63,6 +64,13 @@ export function shellWord(value: string): string {
   return /^[A-Za-z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
+export const localWord=process.platform==='win32'?powerShellWord:shellWord;
+export function localLoadCommand(selector:string,store?:string,target?:Harness,alias='cap'){
+  const windows=process.platform==='win32';
+  const receiver=windows?' --to '+(target==='claude'?'claude':'codex'):'';
+  return alias+(windows?'.cmd':'')+' load '+localWord(selector)+(store?' --store '+localWord(store):'')+receiver;
+}
+
 type Restored = { harness: Harness; workspace: string; session: string; sessionId: string; codexHome?: string; claudeHome?:string; piHome?:string; registration?:{status:string;error?:string;profile?:string;notice?:string};registrationReceipt?:string;attachReceipt?:unknown };
 
 // DSH activates imported files through the installed /cap (or /capsule) command in the receiving host.
@@ -82,6 +90,18 @@ export function resumeCommand(result: Restored, image: string, store: string,lau
     const action='Open '+shellWord(result.workspace)+' in DeepSeek Harness '+profile+' and select '+result.sessionId+' in Sessions.';
     const next=result.registration.status==='registered'?action:'Waiting for the Capsule '+profile+' plugin. '+action+' Registration receipt: '+result.registrationReceipt;
     return result.registration.notice?result.registration.notice+' '+next:next;
+  }
+  if(process.platform==='win32' && (result.harness==='claude'||result.harness==='codex')){
+    const claude=result.harness==='claude';
+    const variable=claude?'$env:CLAUDE_CONFIG_DIR':'$env:CODEX_HOME';
+    const home=claude?result.claudeHome:result.codexHome;
+    if(!home)throw new Error('Missing receiver configuration in recovery');
+    const quote=powerShellWord;
+    const run=launcher?powerShellCommand(launcher.binary):
+      '& (Get-Command '+result.harness+' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source';
+    return '& { $previous = '+variable+'; Push-Location -LiteralPath '+quote(result.workspace)+' -ErrorAction Stop; try { '+
+      variable+' = '+quote(home)+'; '+run+(claude?' --resume ':' resume ')+quote(result.sessionId)+
+      ' } finally { '+variable+' = $previous; Pop-Location } }';
   }
   if (result.harness==='claude') {
     if (!result.claudeHome) throw new Error('Missing isolated Claude configuration in recovery');

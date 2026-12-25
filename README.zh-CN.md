@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 ## 安装
 
-支持 macOS 与 Linux。原生 Windows 支持在 Codex、Claude Code 和 Antigravity 中使用历史回顾功能，需要 Node.js 22.13+（推荐 Node 24）。其他工作流和 Pi、DSH 插件请使用 WSL2。
+原生 Windows 需要 Node.js 22.13+（推荐 Node 24），支持在 Codex、Claude Code 和 Antigravity 中回顾历史。本分支还提供向 Codex 和 Claude Code 迁移本机会话的预览功能。在 PowerShell 用 `cap.cmd --help` 确认安装版本支持迁移，再运行 `cap.cmd sessions`，确认编号后执行 `cap.cmd move 1 --to claude` 或指定 `--to codex`。通过文件交接时，先检查归档，再用 `cap.cmd load work.capsule --to codex --into ./copy` 恢复。Git 增量需要对应的基准提交。远程迁移、Pi 和 DSH 插件安装、沙箱重建请使用 macOS、Linux 或 WSL2。
 
 ### 方式一：直接让你的 Agent 帮你装（推荐）
 

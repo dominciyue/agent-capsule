@@ -1,7 +1,7 @@
 name: Check Capsule
 on:
   push:
-    branches: [main, dev2-rebuild]
+    branches: [main, dev2-rebuild, feature/windows-compat]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -34,6 +34,11 @@ jobs:
         env:
           CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
         run: bun run build
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: pi-projection
+          path: lib/projection-pi.*
+          if-no-files-found: error
       - name: Check types, documentation and public paths
         run: |
           ./node_modules/.bin/tsc --noEmit
@@ -62,3 +67,37 @@ jobs:
           test -x "$CAPSULE_CODEX_BIN"
           export CAPSULE_CODEX_BIN
           bun run test:corpus
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.13.0', '24']
+    env:
+      CAPSULE_AUTO_REFRESH_SKILLS: '0'
+      CAPSULE_NO_UPDATE_CHECK: '1'
+      GIT_CONFIG_NOSYSTEM: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pi-projection
+          path: lib
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run build:cli
+      - run: node test/history-windows-runner.cjs .
+      - run: node test/migration-windows-runner.cjs .
+      - name: Storage, Git, workspace and cross-platform paths
+        if: matrix.node == '24'
+        run: bun test --timeout 30000 test/core.test.ts test/graph-seal.test.ts test/workspace-selection.test.ts test/distribution.test.ts test/windows-paths.test.ts test/harness-adapters.test.ts test/codex-shell-trace.test.ts

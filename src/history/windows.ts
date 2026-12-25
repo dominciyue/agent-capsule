@@ -15,12 +15,24 @@ export function cmdLauncher(command:string,exe:string,cli:string,electron:boolea
     (electron?'set "ELECTRON_RUN_AS_NODE=1"\r\n':'')+quote(exe)+invocation};
 }
 
-export function powerShellCommand(path:string){
-  return "& '"+path.replaceAll("'","''")+"'";
-}
+export const powerShellWord=(value:string)=>"'"+value.replaceAll("'","''")+"'";
+export const powerShellCommand=(path:string)=>'& '+powerShellWord(path);
+
+export const windowsCommands=new Set([
+  'version','recall','history','setup','doctor','sessions','images','plan',
+  'save','inspect','audit','export','import','load','move','fork','diff',
+]);
 
 export const windowsHelp=[
-  'Agent Capsule · Windows history',
+  'Agent Capsule · Windows',
+  '  cap doctor                         Check local clients and storage',
+  '  cap sessions [--all]               List sessions',
+  '  cap save 1 -o work.capsule         Save a listed session and workspace',
+  '  cap inspect work.capsule           Inspect before loading',
+  '  cap load work.capsule --to codex --into ./copy',
+  '  cap move 1 --to claude             Continue locally in Claude Code',
+  '  Local migration preview: specify --to codex or --to claude.',
+  '  Also available: plan, images, audit, export, import, fork and diff.',
   '  cap setup --skills [--antigravity]   Install conversation history skills',
   '  cap recall                         Choose Unix SSH hosts to add to this computer',
   '  cap recall --list-hosts            List SSH aliases without connecting',
@@ -32,5 +44,5 @@ export const windowsHelp=[
   '  cap recall agentsview <chatgpt|gemini> <sessions.db>',
   '  cap history [text] [--json]         Browse local history',
   '  cap history --status [--json]       Check the last local collection',
-  'Run cap recall --help or cap history --help for options. Other workflows require WSL2.',
+  'Run cap <command> --help for options. Plugin setup, remote migration and sandbox rebuild require WSL2.',
 ].join('\n');
