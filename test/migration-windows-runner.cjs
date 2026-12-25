@@ -86,9 +86,10 @@ try{
     writeFileSync(join(bin,client+'.cmd'),'@echo off\r\nif "%1"=="app-server" (\r\n  echo launched>"%~dp0attempt"\r\n  exit /b 3\r\n)\r\nnode "%~dp0probe.cjs" '+variable+' %*\r\n');
   }
   writeFileSync(join(bin,'probe.cjs'),"console.log(JSON.stringify([process.cwd(),process.env[process.argv[2]],...process.argv.slice(3)]));");
-  for(const [command,expected] of [[claude.resume,[dest,claude.claudeHome,'--resume',claude.sessionId]],
+  const shells=[join(env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')];
+  if(process.env.CAPSULE_TEST_PWSH)shells.push(process.env.CAPSULE_TEST_PWSH);
+  for(const pwsh of shells)for(const [command,expected] of [[claude.resume,[dest,claude.claudeHome,'--resume',claude.sessionId]],
     [moved.resume,[dest,moved.restored.codexHome,'resume',moved.restored.sessionId]]]){
-    const pwsh=join(env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const script="[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; $before=$pwd.Path; "+command+
       "; if ($env:CODEX_HOME -or $env:CLAUDE_CONFIG_DIR -or $pwd.Path -ne $before) { exit 9 }";
     const child=spawnSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],

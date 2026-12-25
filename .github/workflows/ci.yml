@@ -116,7 +116,10 @@ jobs:
           }
           "PACKAGE_ROOT=$prefix\node_modules\agent-capsule" >> $env:GITHUB_ENV
       - run: node test/history-windows-runner.cjs "$env:PACKAGE_ROOT"
-      - run: node test/migration-windows-runner.cjs "$env:PACKAGE_ROOT"
+      - name: Migrate through both Windows PowerShell and PowerShell Core
+        run: |
+          $env:CAPSULE_TEST_PWSH = (Get-Command pwsh.exe -ErrorAction Stop).Source
+          node test/migration-windows-runner.cjs "$env:PACKAGE_ROOT"
       - name: Receive Unix archive on Windows
         run: node test/portable-exchange.cjs receive "$env:PACKAGE_ROOT" candidate/unix.capsule (Get-Content -LiteralPath candidate/source.txt)
       - if: matrix.os == 'windows-2025' && matrix.node == '24'
@@ -148,6 +151,7 @@ jobs:
           test/history-collect.test.ts test/history-search.test.ts test/history-read.test.ts test/history-web.test.ts
           test/history-browser.test.ts test/history-agentsview.test.ts test/session-discovery.test.ts
           test/session-stream.test.ts test/source-only-tool-history.test.ts
+          test/stat-cache.test.ts test/stream-files.test.ts
 
   receive-windows:
     needs: windows
@@ -158,7 +162,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-26-intel]
     env:
       CAPSULE_AUTO_REFRESH_SKILLS: '0'
       CAPSULE_NO_UPDATE_CHECK: '1'
