@@ -58,7 +58,10 @@ export function* fileBuffers(path: string): Generator<Buffer> {
       yield bytes.subarray(0,length);
     }
     const after = fstatSync(fd, { bigint: true });
-    const current = statSync(path, { bigint: true });
+    // Compare like-for-like metadata. On Windows the fast path for stat(path)
+    // can disagree with handle-based fstat even for an unchanged file. A new
+    // handle also detects replacement of the name while the first was open.
+    const current = process.platform==='win32' ? currentHandleStat(path) : statSync(path, { bigint: true });
     if (
       before.dev !== after.dev ||
       before.ino !== after.ino ||
@@ -76,6 +79,12 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   } finally {
     closeSync(fd);
   }
+}
+
+function currentHandleStat(path:string){
+  const fd=openSync(path,'r');
+  try{return fstatSync(fd,{bigint:true});}
+  finally{closeSync(fd);}
 }
 
 export function prefixDigest(path:string,bytes:number){

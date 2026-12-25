@@ -148,6 +148,8 @@ jobs:
 
   receive-windows:
     needs: windows
+    # Preserve the independent receiver evidence if a different matrix leg fails.
+    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:

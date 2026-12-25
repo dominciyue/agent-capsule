@@ -38,6 +38,14 @@ try{
   writeFileSync(session,original);
   assert.equal(run(['doctor']).platform.os,'win32');
   const listed=run(['sessions']);
+  if(!listed.sessions.length){
+    const fs=require('node:fs'), fd=fs.openSync(session,'r');
+    try{
+      const fields=stat=>['dev','ino','size','mtimeNs','ctimeNs'].map(key=>String(stat[key]));
+      console.error('Synthetic session path/handle metadata',fields(fs.statSync(session,{bigint:true})),fields(fs.fstatSync(fd,{bigint:true})));
+      console.error('All synthetic sessions',run(['sessions','--all']));
+    }finally{fs.closeSync(fd);}
+  }
   assert.equal(listed.sessions[0]?.id,id,JSON.stringify(listed));
   const receipt=run(['save','1','-t','demo','-w','used','-I','dir\\中文.md','-o',archive]);
   assert.ok(existsSync(archive));

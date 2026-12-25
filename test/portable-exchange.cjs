@@ -11,8 +11,12 @@ assert.ok(['send','receive'].includes(mode) && packageRoot && file, 'send|receiv
 const cli = resolve(packageRoot, 'lib/bin.cjs'), archive = resolve(file);
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'exchange-')));
 const project = join(root, '项目 A'), home = join(root, '用户 B');
+// Exercise SQLite journals beyond MAX_PATH without exceeding USERPROFILE limits.
+const capsule = process.platform==='win32'
+  ? join(home, 'nested-'.repeat(16), 'profile-'.repeat(14), '.capsule')
+  : join(home,'.capsule');
 const env = {
-  HOME:home, USERPROFILE:home, CAPSULE_HOME:join(home,'.capsule'), CODEX_HOME:join(home,'.codex'),
+  HOME:home, USERPROFILE:home, CAPSULE_HOME:capsule, CODEX_HOME:join(home,'.codex'),
   PATH:dirname(process.execPath), SystemRoot:process.env.SystemRoot, ComSpec:process.env.ComSpec,
   TEMP:root, TMP:root, TMPDIR:root, CAPSULE_NO_UPDATE_CHECK:'1', CAPSULE_AUTO_REFRESH_SKILLS:'0',
 };
@@ -23,7 +27,7 @@ function run(args, status=0) {
   return JSON.parse(result.stdout || result.stderr);
 }
 try {
-  mkdirSync(home);
+  mkdirSync(home,{recursive:true});
   mkdirSync(join(project,'子目录'),{recursive:true});
   writeFileSync(join(project,'package.json'),'{"private":true}\n');
   if (mode==='send') {
