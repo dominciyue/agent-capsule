@@ -94,6 +94,7 @@
     "benchmark:ir:bridge": "bun --no-env-file benchmark/ir/live/bridge.ts",
     "benchmark:ir:delivery": "bun --no-env-file benchmark/ir/live/delivery.ts",
     "benchmark:ir:workspace": "bun --no-env-file benchmark/ir/workspace.ts",
+    "benchmark:ir:append": "bun --no-env-file benchmark/ir/append.ts",
     "benchmark:ir:drift": "bun --no-env-file benchmark/ir/live/drift.ts",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
+import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
 import {summary} from '../benchmark/ir/score.ts';
 import {compareInputs,inputs,inputNote} from '../benchmark/ir/validation-scope.ts';
 import {scopeMatrix} from '../benchmark/ir/workspace.ts';
@@ -55,6 +56,17 @@ test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(()=>selection(['IR-000'])).toThrow();
   expect(()=>selection(['IR-001','IR-001'])).toThrow();
 });
+
+test('append, fork, context edit and same-size rewrite agree with uncached capture and delta reimport',async()=>{
+  for(const args of [[1,0],[5,2],[16384,8192],[8,-1]])expect(()=>timeline(args[0],args[1],'append')).toThrow();
+  await expect(appendMatrix(4,0,['fork','fork'])).rejects.toThrow();
+  const results=await appendMatrix(8,0);
+  expect(results.map(r=>[r.change,r.activeMessages,r.sharedMessages])).toEqual([
+    ['append',10,8],['fork',8,6],['edit',8,7],['rewrite',8,7]]);
+  expect(results.every(r=>r.unchangedCache==='hit'&&r.changedCache==='miss')).toBe(true);
+  expect(results.every(r=>r.transferred<r.reachable&&r.fullBytes>r.deltaBytes)).toBe(true);
+  expect(results[3].baseBytes).toBe(results[3].resultBytes);
+},45_000);
 
 test('an appended malformed completion invalidates a cached pass for the same reference',async()=>{
   await withProduct(current,async(root,api)=>{
