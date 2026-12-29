@@ -96,6 +96,7 @@
     "benchmark:ir:dispatch": "bun --no-env-file benchmark/ir/live/dispatch.ts",
     "benchmark:ir:workspace": "bun --no-env-file benchmark/ir/workspace.ts",
     "benchmark:ir:append": "bun --no-env-file benchmark/ir/append.ts",
+    "benchmark:ir:checkpoints": "bun --no-env-file benchmark/ir/checkpoints.ts",
     "benchmark:ir:transport": "bun --no-env-file benchmark/ir/transport.ts",
     "benchmark:ir:branches": "bun --no-env-file benchmark/ir/branches.ts",
     "benchmark:ir:drift": "bun --no-env-file benchmark/ir/live/drift.ts",
