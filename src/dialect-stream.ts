@@ -27,6 +27,7 @@ export interface ToolHandoff {
 }
 
 export interface ConversionOptions extends ToolPathBindings {
+  processDisplay?:import('./process-status.ts').ProcessDisplay;
   desktopImportTime?:string;
   /** Read-only preflight of the replayable source view, before conversion. */
   codexImportedContextOnly?:boolean;

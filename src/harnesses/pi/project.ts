@@ -3,6 +3,7 @@ import {identity,blocks} from '../projection-utils.ts';
 import type {Json,RecordValue} from '../../types.ts';
 import {sessionTitle} from '../../desktop-text.ts';
 import {MIGRATION_STATE_TYPE} from '../../migration-state.ts';
+import {displayProcess} from '../../process-status.ts';
 const emptyUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 export function* projectPi({messages,model,cwd,sessionId,changes,options,crossHarness}:ProjectionInput):Generator<RecordValue> {
@@ -13,6 +14,8 @@ export function* projectPi({messages,model,cwd,sessionId,changes,options,crossHa
     for (const message of messages) {
       const content = blocks(message.content);
       const next: RecordValue = { ...message, content, timestamp: message.timestamp ?? 0 };
+      if(options.processDisplay && options.sourceHarness==='codex' && options.rewriteBuiltins!==false)
+        next.content=displayProcess(message,content,'pi',options.processDisplay);
       if (message.role === 'assistant') {
         Object.assign(next, { usage: message.usage ?? emptyUsage, stopReason: message.stopReason ?? 'stop', api: message.api ?? 'openai-completions', provider: message.provider ?? model.provider ?? 'import', model: message.model ?? model.modelId ?? model.model ?? 'import' });
       }

@@ -20,6 +20,41 @@ export function recordedProcess(details:unknown):(ProcessFacts & {source:string}
   if(outcome)return {...outcome,source:status.source};
 }
 
+export const processDisplays=['brief','separate','adaptive'] as const;
+export type ProcessDisplay=typeof processDisplays[number];
+
+// Only render facts already associated with this shell result. Imported
+// display text never becomes process evidence on the next capture.
+export function displayProcess(message:RecordValue,content:RecordValue[],target:'pi'|'claude',mode?:ProcessDisplay):RecordValue[]{
+  if(message.role!=='toolResult'||message.toolName!==(target==='pi'?'bash':'Bash'))return content;
+  const status=recordedProcess(message.details);
+  if(!status || status.source==='capsule-history')return content;
+  const text=(value:string)=>({type:'text',text:value});
+  if(!mode){
+    if(target==='claude'){
+      if(status.source==='codex-exec-command-end' && status.state==='exited')
+        return [text('[Codex recorded process exit code '+status.exitCode+'.]\n'),...content];
+      if(status.source==='codex-desktop' && status.state==='unknown')
+        return [text('[Codex did not establish a final process exit code.]\n'),...content];
+    }
+    return content;
+  }
+  if(!content.every(b=>b.type==='text' && typeof b.text==='string'))return content;
+  const {source,...outcome}=status;
+  const brief=status.state==='exited'?'exit code '+status.exitCode:status.state==='running'?'still running':'exit unknown';
+  // An apparent second receipt printed by a command stays inside a JSON string.
+  const separate=mode==='separate'||(mode==='adaptive' && (source==='codex-frame' ||
+    content.some(b=>/[\r\n]/.test(String(b.text)))));
+  // Bound escape expansion for large results. Keep every original text block.
+  if(separate && content.reduce((n,b)=>n+String(b.text).length,0)<=128*1024)
+    return [text(JSON.stringify({historicalOutput:content.map(b=>b.text),recordedProcess:outcome}))];
+  // Messages already carries an explicit error bit. Pi's Chat Completions
+  // serialization drops it, so even simple nonzero results need a label.
+  if(mode==='adaptive' && target==='claude' && status.state==='exited' && status.exitCode!==0 && message.isError===true)
+    return content;
+  return [text('[Process '+brief+']\n'),...content];
+}
+
 // Keep Capsule's provenance on the transcript row, outside provider payloads.
 // A receiver may discard it. Do not simulate a native process completion.
 export function processReceipt(message:RecordValue):RecordValue {

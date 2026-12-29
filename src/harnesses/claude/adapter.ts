@@ -50,7 +50,8 @@ export const claudeAdapter:HarnessAdapter<'claude'>={
       }
     },
     newId:randomUUID,useId:codexId,
-    project:({messages,cwd,sessionId,changes})=>claudeFromView(messages,cwd,sessionId,changes),
+    project:({messages,cwd,sessionId,changes,options})=>claudeFromView(messages,cwd,sessionId,changes,
+      options.sourceHarness==='codex' && options.rewriteBuiltins!==false?options.processDisplay:undefined),
     sessionPath:location=>join('state','claude',desktopPath(location)),
     desktop:{kind:'file',path:desktopPath},
   },

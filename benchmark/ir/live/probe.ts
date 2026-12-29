@@ -7,6 +7,7 @@ import {fixture,type Target} from '../fixtures.ts';
 import {product,provenance} from '../product.ts';
 import {followup,history,scenarios,type Scenario} from './scenarios.ts';
 import {readWire} from './wire.ts';
+import {processDisplays,type ProcessDisplay} from '../../../src/process-status.ts';
 
 function piReply(){
   const chunk=(delta:object,finish_reason:string|null)=>'data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',
@@ -16,10 +17,10 @@ function piReply(){
 
 // These clients only serialize the next request. They receive dummy local
 // credentials, no executable tools and a text-only response from loopback.
-async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario){
+async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario,processDisplay?:ProcessDisplay){
   const f=fixture(root,api);
   const id=f.source('codex',history(s));
-  const {recovery:r}=f.receive(id,target);
+  const {recovery:r}=f.receive(id,target,{processDisplay});
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -69,6 +70,9 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
 
 if(import.meta.main){
   const [checkout,target,...ids]=process.argv.slice(2);
+  const mode=ids[0]?.startsWith('--display=')?ids.shift()!.slice(10):undefined;
+  const display=processDisplays.find(m=>m===mode);
+  if(mode!==undefined && !display)throw new Error('Unknown process display');
   if(target!=='pi' && target!=='claude')throw new Error('Unknown client');
   const directory=resolve(checkout),environment=provenance(directory);
   const root=realpathSync(mkdtempSync(join(tmpdir(),'capsule-wire-')));
@@ -79,7 +83,7 @@ if(import.meta.main){
       CLAUDE_CONFIG_DIR:join(home,'.claude'),PI_CODING_AGENT_DIR:join(home,'.pi'),CAPSULE_NO_UPDATE_CHECK:'1'});
     for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','CAPSULE_PI_RUNTIME','CAPSULE_DSH_RUNTIME'])delete process.env[name];
     const api=await product(directory),trials=[];
-    for(const s of scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s));
+    for(const s of scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display));
     console.log(JSON.stringify({environment,target,trials}));
   }finally{rmSync(root,{recursive:true,force:true});}
 }

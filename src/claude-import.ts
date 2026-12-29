@@ -1,5 +1,5 @@
 import {sessionTitle} from './desktop-text.ts';
-import {processReceipt,recordedProcess} from './process-status.ts';
+import {processReceipt,displayProcess,type ProcessDisplay} from './process-status.ts';
 import {createHash} from 'node:crypto';
 import type {Json,RecordValue} from './types.ts';
 import {verifiedVersions} from './harness-compatibility.ts';
@@ -8,7 +8,7 @@ function object(value:Json):value is RecordValue {return !!value && typeof value
 
 // Incoming history has no Claude provider signature or request archive. The
 // first real Claude continuation creates its own native request and billing metadata.
-export function* claudeFromView(messages:Iterable<RecordValue>,cwd:string,sessionId:string,changes:string[]):Generator<RecordValue> {
+export function* claudeFromView(messages:Iterable<RecordValue>,cwd:string,sessionId:string,changes:string[],processDisplay?:ProcessDisplay):Generator<RecordValue> {
   let parentUuid:string|null=null;
   let index=0,title='',hasSummary=false;
   const pending=new Set<string>();
@@ -31,13 +31,7 @@ export function* claudeFromView(messages:Iterable<RecordValue>,cwd:string,sessio
     }
     if (input.role==='toolResult') {
       if (typeof input.toolCallId!=='string' || !pending.delete(input.toolCallId)) throw new Error('Unpaired incoming Claude tool result');
-      // Claude's tool_result exposes is_error but has no field for an exit
-      // code. Surface the separate event without altering the stdout block.
-      const status=input.toolName==='Bash'?recordedProcess(input.details):undefined;
-      if(status?.source==='codex-exec-command-end' && status.state==='exited')
-        content.unshift({type:'text',text:'[Codex recorded process exit code '+status.exitCode+'.]\n'});
-      if(status?.source==='codex-desktop' && status.state==='unknown')
-        content.unshift({type:'text',text:'[Codex did not establish a final process exit code.]\n'});
+      content=displayProcess(input,content,'claude',processDisplay);
       content=[{type:'tool_result',tool_use_id:input.toolCallId,content,is_error:input.isError===true}];
     } else if (pending.size && role==='user') throw new Error('Incoming Claude history interrupted an open tool call');
     if (input.role==='system') content.unshift({type:'text',text:'[Project instructions captured from the source harness]'});

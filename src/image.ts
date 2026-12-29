@@ -388,6 +388,8 @@ function forkActive(store: Store, imageOrRef: string, ref?: string) {
 }
 
 export interface LoadOptions {
+  /** Optional Codex shell result presentation on local Pi and Claude restores. */
+  processDisplay?:import('./process-status.ts').ProcessDisplay;
   t3Provider?:T3Provider;
   t3ImportProject?:string;
   /** Later members use the workspace already checked out by this collection. */

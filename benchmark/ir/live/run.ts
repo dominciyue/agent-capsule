@@ -10,8 +10,8 @@ import {decide} from './agent.ts';
 import {arms,summarize,type Pair} from './score.ts';
 
 type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[]}[]};
-async function probe(checkout:string,target:Target,ids:string[]):Promise<Probe>{
-  const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...ids],
+export async function probe(checkout:string,target:Target,ids:string[],display?:string):Promise<Probe>{
+  const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...(display?['--display='+display]:[]),...ids],
     {stdin:'ignore',stdout:'pipe',stderr:'inherit',timeout:450000});
   const [code,text]=await Promise.all([child.exited,new Response(child.stdout).text()]);
   if(code!==0)throw new Error('Could not collect '+target+' requests');
@@ -20,13 +20,13 @@ async function probe(checkout:string,target:Target,ids:string[]):Promise<Probe>{
   return result;
 }
 
-function fingerprint(){
+export function fingerprint(){
   const hash=createHash('sha256');
   for(const name of ['scenarios.ts','probe.ts','wire.ts','agent.ts','workflow.mjs','run.ts','score.ts','../fixtures.ts','../product.ts','../../native-coding/messages-provider.ts'])
     hash.update(name).update('\0').update(readFileSync(join(import.meta.dir,name),'utf8').replaceAll('\r\n','\n')).update('\0');
   return hash.digest('hex');
 }
-const version=(file:string)=>execFileSync(/\.m?js$/.test(file)?'node':file,/\.m?js$/.test(file)?[file,'--version']:['--version'],
+export const version=(file:string)=>execFileSync(/\.m?js$/.test(file)?'node':file,/\.m?js$/.test(file)?[file,'--version']:['--version'],
   {encoding:'utf8',timeout:15000}).trim().slice(0,100);
 
 async function main(){
