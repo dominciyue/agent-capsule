@@ -9,6 +9,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
+import {branches} from '../benchmark/ir/branches.ts';
 import {decodeManifest,encodeManifest} from '../benchmark/ir/manifest-delta.ts';
 import {summary} from '../benchmark/ir/score.ts';
 import {compareInputs,inputs,inputNote} from '../benchmark/ir/validation-scope.ts';
@@ -57,6 +58,12 @@ test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(()=>selection(['IR-000'])).toThrow();
   expect(()=>selection(['IR-001','IR-001'])).toThrow();
 });
+
+test('sharing either edited Pi branch excludes deleted and unselected messages through three receivers',async()=>{
+  const result=await branches();
+  expect(result.summary).toEqual({exports:20,hops:60,rejected:4,excludedOccurrences:296});
+  expect(result.rows.filter(r=>r.turns==='1,3').every(r=>r.selected===2)).toBe(true);
+},90_000);
 
 test('append, fork, context edit and same-size rewrite agree with uncached capture and delta reimport',async()=>{
   for(const args of [[1,0],[5,2],[16384,8192],[8,-1]])expect(()=>timeline(args[0],args[1],'append')).toThrow();
