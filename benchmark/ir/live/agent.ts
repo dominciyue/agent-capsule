@@ -1,7 +1,7 @@
 import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {instruction,type Entry,type Step} from './scenarios.ts';
+import {instruction,type Entry,type Policy,type Step} from './scenarios.ts';
 
 export type Attempt={
   steps:Step[];elapsedMs:number;inputTokens:number;outputTokens:number;
@@ -10,7 +10,7 @@ export type Attempt={
 
 // An ephemeral Codex process sees one blinded synthetic request. Only the
 // bounded queue tool is registered. Count operations from its own receipt file.
-export async function decide(entries:Entry[],model:string,cli:string):Promise<Attempt>{
+export async function decide(entries:Entry[],model:string,cli:string,policy:Policy):Promise<Attempt>{
   const cwd=mkdtempSync(join(tmpdir(),'ir-decision-'));
   const file=join(cwd,'operations.jsonl'),start=Date.now();
   try{
@@ -22,7 +22,7 @@ export async function decide(entries:Entry[],model:string,cli:string):Promise<At
     const cmd=[cli,'exec','--skip-git-repo-check','--ephemeral','--ignore-user-config','--no-read-memories','--no-subagents',
       '--disable','multi_agent_v2','--disable','apps','--disable','shell_tool','--disable','hooks','--web-search','disabled',
       '--sandbox','read-only','--effort','low','--json','--model',model,'-c',server,'-'];
-    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(instruction(entries)),stdout:'pipe',stderr:'ignore',timeout:90000});
+    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(instruction(entries,policy)),stdout:'pipe',stderr:'ignore',timeout:90000});
     const [code,stdout]=await Promise.all([child.exited,new Response(child.stdout).text()]);
     const events=stdout.trim().split(/\r?\n/).flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
     const usage=events.find(e=>e.type==='turn.completed')?.usage;

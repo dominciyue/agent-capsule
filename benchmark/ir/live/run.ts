@@ -32,9 +32,9 @@ const version=(file:string)=>execFileSync(/\.m?js$/.test(file)?'node':file,/\.m?
 async function main(){
   const {values:v}=parseArgs({options:{mode:{type:'string',default:'wire'},base:{type:'string'},candidate:{type:'string'},
     target:{type:'string'},case:{type:'string',multiple:true},output:{type:'string'},model:{type:'string'},
-    repeats:{type:'string',default:'1'},concurrency:{type:'string',default:'1'},help:{type:'boolean'}}});
+    policy:{type:'string',default:'lookup'},repeats:{type:'string',default:'1'},concurrency:{type:'string',default:'1'},help:{type:'boolean'}}});
   if(v.help){
-    console.log('bun run benchmark:ir:live --base DIR --output NEW.json [--mode wire|live --model ID] [--target pi|claude] [--case ID] [--repeats 1..5] [--concurrency 1..3]');
+    console.log('bun run benchmark:ir:live --base DIR --output NEW.json [--mode wire|live --model ID] [--policy lookup|outage] [--target pi|claude] [--case ID] [--repeats 1..5] [--concurrency 1..3]');
     console.log(scenarios.map(s=>s.id).join(' '));return;
   }
   const selected=scenarios.filter(s=>!v.case || v.case.includes(s.id)),hosts=targets.filter(t=>!v.target||v.target===t);
@@ -42,18 +42,20 @@ async function main(){
   if(!v.output||!v.base||!hosts.length||!selected.length||v.case&&v.case.length!==selected.length ||
     !['wire','live'].includes(v.mode!)||live&&!v.model || !Number.isInteger(repeats)||repeats<1||repeats>5 ||
     !Number.isInteger(concurrency)||concurrency<1||concurrency>3)throw new Error('Invalid selection or missing argument. Use --help.');
+  if(v.policy!=='lookup' && v.policy!=='outage')throw new Error('Unknown job policy');
+  const policy=v.policy;
   const output=resolve(v.output),base=resolve(v.base),candidate=resolve(v.candidate??current);
   const cli=process.env.CAPSULE_CODEX_BINARY??'codex';
   const clients=Object.fromEntries(hosts.map(t=>[t,version(t==='pi'?process.env.CAPSULE_IR_PI_CLI??'pi':process.env.CAPSULE_CLAUDE_BINARY??'claude')]));
   const environments={base:provenance(base),candidate:provenance(candidate)};
   if(environments.base.pins!==environments.candidate.pins)throw new Error('Runtime pins differ');
   const pairs:Pair[]=[];
-  const meta={format:'capsule-ir-continuation/v1',mode:v.mode,started:new Date().toISOString(),clients,environments,
+  const meta={format:'capsule-ir-continuation/v1',mode:v.mode,policy,started:new Date().toISOString(),clients,environments,
     evaluator:fingerprint(),...(live?{agent:version(cli),model:v.model,effort:'low',concurrency}:{}),repeats};
   writeFileSync(output,JSON.stringify({...meta,state:'probing'}),{flag:'wx',mode:0o600});
   const persist=(state:string)=>{
-    const summary={all:summarize(pairs),changed:summarize(pairs.filter(p=>!p.identical)),identical:summarize(pairs.filter(p=>p.identical)),
-      ...Object.fromEntries(hosts.map(t=>[t,summarize(pairs.filter(p=>p.target===t))]))};
+    const summary={all:summarize(pairs,policy),changed:summarize(pairs.filter(p=>!p.identical),policy),identical:summarize(pairs.filter(p=>p.identical),policy),
+      ...Object.fromEntries(hosts.map(t=>[t,summarize(pairs.filter(p=>p.target===t),policy)]))};
     writeFileSync(output+'.tmp',JSON.stringify({...meta,state,summary,pairs},null,2)+'\n',{flag:'wx',mode:0o600});
     renameSync(output+'.tmp',output);
     return summary;
@@ -78,7 +80,7 @@ async function main(){
       while(index<pairs.length){
         const p=pairs[index++];
         for(const arm of p.order){
-          const result=await decide(p.evidence[arm],v.model!,cli);
+          const result=await decide(p.evidence[arm],v.model!,cli,policy);
           p.attempts[arm]=result;
           persist('running');
           console.log([p.target,p.id,p.round,arm,result.issue??result.steps[0]?.action??'no action'].join(' '));
