@@ -106,6 +106,7 @@
     "benchmark:ir:visibility": "bun --no-env-file benchmark/ir/live/visibility.ts",
     "benchmark:ir:intent": "bun --no-env-file benchmark/ir/live/intent.ts",
     "benchmark:ir:pressure": "bun --no-env-file benchmark/ir/live/pressure.ts",
+    "benchmark:ir:diagnostics": "bun --no-env-file benchmark/ir/live/diagnostics.ts",
     "benchmark:ir:branches": "bun --no-env-file benchmark/ir/branches.ts",
     "benchmark:ir:drift": "bun --no-env-file benchmark/ir/live/drift.ts",
     "capsule": "bun src/cli.ts",

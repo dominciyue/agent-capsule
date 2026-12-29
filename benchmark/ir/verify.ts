@@ -16,6 +16,7 @@ import {appendMatrix} from './append.ts';
 import {transportMatrix} from './transport.ts';
 import {synchronize} from './sync.ts';
 import {checkpoints} from './checkpoints.ts';
+import {budgetSweep} from './excerpts.ts';
 
 type Metrics=Record<string,number>;
 type Stage={name:string;expected:Metrics;run:()=>Promise<Metrics>};
@@ -25,7 +26,7 @@ const seed=3356681;
 
 const evaluatorFiles=['verify.ts','invariants.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
     'validation-scope.ts','live/delivery-fixture.ts','append.ts','transport.ts','sync.ts','manifest-delta.ts',
-    'checkpoints.ts','spans.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts'];
+    'checkpoints.ts','spans.ts','excerpts.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts'];
 function evaluator(){
   const hash=createHash('sha256');
   for(const file of evaluatorFiles){
@@ -69,6 +70,11 @@ export function schedule(extended:boolean){
   const sizes=extended?[128,1024,16350,16351,131072,1048576]:[16350,16351];
   const images=5*sizes.length*(extended?2:1);
   add('outputs',{images,receivers:images*3,failures:0},async()=>(await outputMatrix(sizes,extended?undefined:['repeated'])).summary);
+  add('excerpts',{previews:1134,edges:36,ranked:23,balanced:44},async()=>{
+    const rows=budgetSweep();
+    const complete=(strategy:string)=>rows.filter(r=>r.limit===1024&&r.strategy===strategy&&r.both).length;
+    return {previews:rows.length,edges:complete('edges'),ranked:complete('ranked'),balanced:complete('balanced')};
+  });
   const count=extended?20:2;
   add('workspace',{checks:18*count,matching:8*count,changed:6*count,unverified:4*count,opposite:4*count,errors:0},
     async()=>(await scopeMatrix(deliveries.slice(0,count))).summary);

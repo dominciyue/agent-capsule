@@ -14,8 +14,8 @@ test('correct offline stage counts cannot compensate for mismatched build or run
 
 test('offline plans require all expected observations, including isolated event streams',()=>{
   const compact=schedule(false),full=schedule(true);
-  expect(new Set(compact.map(s=>s.name)).size).toBe(11);
-  expect(new Set(full.map(s=>s.name)).size).toBe(13);
+  expect(new Set(compact.map(s=>s.name)).size).toBe(12);
+  expect(new Set(full.map(s=>s.name)).size).toBe(14);
   expect(full.find(s=>s.name==='receipts-1')!.expected.batches).toBe(28);
   for(const extended of [true,false]){
     const rows=schedule(extended).map(s=>({name:s.name,ms:1,metrics:s.expected}));
