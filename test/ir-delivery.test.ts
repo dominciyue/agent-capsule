@@ -4,7 +4,7 @@ import {deliveries,deliveryCase,expectedInputs,helperId,planDelivery,workspaceId
 import {deliveryScore,displayOrder,displays,verifyDelivery,type Row} from '../benchmark/ir/live/delivery-score.ts';
 import {replayDelivery} from '../benchmark/ir/live/delivery.ts';
 import {driftPrompt,projects} from '../benchmark/ir/live/drift-projects.ts';
-import {collapseTerminal} from '../benchmark/ir/live/dispatch.ts';
+import {collapseTerminal,dispatchDrift} from '../benchmark/ir/live/dispatch.ts';
 import {queueEvidence} from '../benchmark/ir/live/agent.ts';
 import {driftScore,sequence,verifyDrift,type DriftRow} from '../benchmark/ir/live/drift-score.ts';
 import type {Step} from '../benchmark/ir/live/scenarios.ts';
@@ -109,6 +109,23 @@ test('drift compares identical history, scores the receiving code and requires e
   expect(report.changed.history).toMatchObject({strict:0,unsafe:16,brokenReleases:8});
   expect(report.unchanged.history).toMatchObject({strict:8,unsafe:8});
   expect(report.sensitivity?.cases).toHaveLength(2);
+  // A repeat of a correct diagnosis can be recovered, while a repeated
+  // advance on currently broken code must still fail after collapsing.
+  const duplicate=structuredClone(rows);
+  for(const i of [0,6]){
+    const p=projects[i],a=duplicate[i].attempts.compared!;
+    expect(p.target.fixed).toBe(false);
+    const steps=i===0?[repair,repair]:[lookup,advance,advance];
+    duplicate[i].attempts.compared={...a,steps,artifact:{...planDelivery(p.target,steps),accepted:false,
+      testExit:null,helperDigest:null}};
+  }
+  verifyDrift(duplicate,true,false);
+  const snapshot=structuredClone(duplicate),result=dispatchDrift(duplicate);
+  expect(duplicate).toEqual(snapshot);
+  expect(result.observed.all.compared.accepted).toBe(30);
+  expect(result.counterfactual.all.compared).toMatchObject({strict:31,accepted:31,unsafe:1,brokenReleases:1});
+  expect(result.collapsed.map(r=>r.accepted)).toEqual([true,false]);
+  expect(result.counterfactual.changed.compared.accepted).toBe(15);
   const original=driftPrompt(rows[0].trial.entries);
   expect(original).toEqual(driftPrompt(rows[2].trial.entries));
   const note=driftPrompt(rows[2].trial.entries,'changed').slice(original.length);

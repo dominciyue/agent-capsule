@@ -1,6 +1,9 @@
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {compareDeliveries} from './delivery.ts';
+import {compareDrift} from './drift.ts';
+import {projects} from './drift-projects.ts';
+import {arms,driftScore,type DriftRow} from './drift-score.ts';
 import {deliver,deliveries,deliveryCase} from './delivery-fixture.ts';
 import {displays,type Display,type Row} from './delivery-score.ts';
 import type {Step} from './scenarios.ts';
@@ -15,6 +18,32 @@ export function collapseTerminal(steps:Step[]){
   const first=steps[i];
   if(!steps.slice(i+1).every(s=>s.status===first.status&&s.action===first.action))return steps;
   return steps.slice(0,i+1);
+}
+
+export function dispatchDrift(rows:DriftRow[]){
+  const collapsed:{id:string;receiver:string;arm:string;accepted:boolean;removed:number}[]=[];
+  const replay=rows.map(row=>{
+    const p=projects.find(p=>p.scenario.id===row.trial.id);
+    if(!p)throw new Error('Unknown validation scenario');
+    const attempts={...row.attempts};
+    for(const arm of arms){
+      const attempt=row.attempts[arm];
+      if(!attempt||attempt.issue)throw new Error('Need complete drift attempts');
+      const steps=collapseTerminal(attempt.steps);
+      if(steps===attempt.steps)continue;
+      // Drain the queue against the receiver. The historical helper may
+      // differ from the one that would actually have been delivered.
+      const artifact=deliver(p.target,steps);
+      attempts[arm]={...attempt,steps,artifact};
+      collapsed.push({id:p.scenario.id,receiver:row.target,arm,accepted:artifact.accepted,removed:attempt.steps.length-steps.length});
+    }
+    return {...row,attempts};
+  });
+  const totals=(items:DriftRow[])=>{
+    const {all,changed,unchanged}=driftScore(items);
+    return {all,changed,unchanged};
+  };
+  return {observed:totals(rows),counterfactual:totals(replay),collapsed};
 }
 
 export function dispatchReview(rows:Row[]){
@@ -53,14 +82,16 @@ export function dispatchReview(rows:Row[]){
 if(import.meta.main){
   try{
     const {values:v}=parseArgs({options:{report:{type:'string',multiple:true},help:{type:'boolean'}}});
-    if(v.help)console.log('bun run benchmark:ir:dispatch --report COMPLETED.json [--report OTHER.json]');
+    if(v.help)console.log('bun run benchmark:ir:dispatch --report COMPLETED.json [--report OTHER.json] (delivery or drift, one experiment per invocation)');
     else{
-      if(!v.report?.length)throw new Error('Supply delivery reports');
+      if(!v.report?.length)throw new Error('Supply matching delivery or drift reports');
       const runs=v.report.map(file=>JSON.parse(readFileSync(file,'utf8')));
-      const summary=compareDeliveries(runs,true);
+      const drift=runs[0]?.format==='capsule-ir-drift/v1';
+      if(runs.some(r=>r?.format!==runs[0]?.format))throw new Error('Do not combine different experiments');
+      const summary=drift?compareDrift(runs,true):compareDeliveries(runs,true);
       if(summary.issues)throw new Error('Exclude trials with infrastructure issues');
-      const result=runs.map(r=>({model:r.model,started:r.started,arms:dispatchReview(r.rows)}));
-      console.log(JSON.stringify({format:'capsule-ir-dispatch/v1',runs:result},null,2));
+      const result=runs.map(r=>({model:r.model,started:r.started,arms:drift?dispatchDrift(r.rows):dispatchReview(r.rows)}));
+      console.log(JSON.stringify({format:drift?'capsule-ir-drift-dispatch/v1':'capsule-ir-dispatch/v1',runs:result},null,2));
     }
   }catch(e){console.error(e);process.exitCode=2;}
 }
