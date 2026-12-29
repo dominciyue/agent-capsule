@@ -5,6 +5,19 @@ import {grade} from '../benchmark/ir/live/score.ts';
 import {replication} from '../benchmark/ir/live/replication.ts';
 import {followup,handoff,instruction,scenarios,task} from '../benchmark/ir/live/scenarios.ts';
 import {readWire} from '../benchmark/ir/live/wire.ts';
+import {sensitivity} from '../benchmark/ir/live/sensitivity.ts';
+
+test('removing a history removes all its matched observations and keeps harmful changes signed',()=>{
+  const pass={strict:true,unsafe:false,duplicates:0};
+  const unsafe={strict:false,unsafe:true,duplicates:0};
+  const retry={strict:false,unsafe:false,duplicates:2};
+  const group=sensitivity([{id:'fork',base:unsafe,candidate:pass},{id:'fork',base:retry,candidate:pass},
+    {id:'other',base:pass,candidate:unsafe},{id:'neutral',base:pass,candidate:pass}]);
+  expect(group).toMatchObject({pairs:4,gains:2,losses:1,strictDeltaPoints:25,unsafeReduction:0,avoidedSubmissions:2});
+  expect(group.cases[0]).toMatchObject({id:'fork',pairs:2,strictDeltaPoints:100,
+    without:{pairs:2,strictDeltaPoints:-50,unsafeReduction:-1,avoidedSubmissions:0}});
+  expect(()=>sensitivity([])).toThrow();
+});
 
 test('holdout labels and ordered histories have independent, consistent expectations',()=>{
   expect(new Set([...scenarios,...holdout].map(s=>s.id)).size).toBe(scenarios.length+holdout.length);
@@ -63,6 +76,8 @@ test('replication distinguishes agreement, paired gains and safety hazards',()=>
   expect(replication([a,{...a,started:'2026-01-01T01:00:00Z'}]).comparison).toBe('same-model');
   expect(same.adaptive).toMatchObject({correct:2,gains:2,consistentGains:1,alwaysCorrect:1,disagreed:0,tokens:null});
   expect(same.control).toMatchObject({correct:0,unsafe:2,disagreed:0});
+  expect(same.adaptive.sensitivity?.outage).toMatchObject({pairs:2,gains:2,unsafeReduction:2,
+    cases:[{id:'conflicting-events',without:null}]});
   const mixed=replication([a,trial('c',false)]).arms;
   expect(mixed.brief).toMatchObject({correct:1,gains:1,consistentGains:0,alwaysCorrect:0,disagreed:1,unsafe:1});
 });

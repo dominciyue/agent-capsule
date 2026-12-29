@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {current} from '../product.ts';
 import {journeys,journeyGrade} from './challenges.ts';
-import {replayTransfer,variants,type Variant} from './transfer-score.ts';
+import {replayTransfer,transferSensitivity,variants,type Variant} from './transfer-score.ts';
 
 type Trial=Parameters<typeof replayTransfer>[0]&{
   started:string;model:string;effort:string;agent:string;clients:Record<string,string>;evaluator:string;tokenizer?:unknown;
@@ -66,5 +66,5 @@ export function reviewJourneys(runs:Trial[]){
   const models=runs.map(r=>r.model);
   return {format:'capsule-ir-journey-review/v1',models,receivers:[...new Set(ref.rows.map(r=>r.target))],
     comparison:new Set(models).size===1?'same-model':new Set(models).size===models.length?'cross-model':'mixed',
-    conditions:conditions.length,variants:Object.fromEntries(variants.map(m=>[m,panel(m)]))};
+    conditions:conditions.length,sensitivity:transferSensitivity(runs),variants:Object.fromEntries(variants.map(m=>[m,panel(m)]))};
 }

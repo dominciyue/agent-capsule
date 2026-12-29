@@ -8,7 +8,7 @@ import {probe,version,fingerprint} from './run.ts';
 import {holdout} from './holdout.ts';
 import {attribution,challenges,journeys} from './challenges.ts';
 import {decide} from './agent.ts';
-import {variants,replayTransfer,schedule,transferScore,type Input} from './transfer-score.ts';
+import {variants,replayTransfer,schedule,transferScore,transferSensitivity,type Input} from './transfer-score.ts';
 import {countTokens} from './token-count.ts';
 import {reviewJourneys} from './journey-review.ts';
 
@@ -24,7 +24,7 @@ async function main(){
     const reports=v.report.map(file=>JSON.parse(readFileSync(file,'utf8')));
     if(reports.length>1){console.log(JSON.stringify(reviewJourneys(reports),null,2));return;}
     const summary=replayTransfer(reports[0]);
-    console.log(JSON.stringify(summary,null,2));
+    console.log(JSON.stringify({...summary,sensitivity:summary.issues?null:transferSensitivity(reports)},null,2));
     if(summary.issues)process.exitCode=1;
     return;
   }

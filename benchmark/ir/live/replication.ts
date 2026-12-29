@@ -5,6 +5,7 @@ import {modes,rotation} from './display-score.ts';
 import {grade} from './score.ts';
 import {holdout,inspectCheckpoint} from './holdout.ts';
 import {targets} from '../fixtures.ts';
+import {sensitivity} from './sensitivity.ts';
 
 type Trial=Parameters<typeof displayReport>[0]&{
   environment:{dirty:boolean;revision:string};clients:Record<string,string>;model:string;agent:string;
@@ -79,7 +80,18 @@ export function replication(runs:Trial[]){
     }
     const delta=ref.rows.map(row=>row.tokens?row.tokens[m]-row.tokens.control:null);
     const tokens=delta.every(n=>n!==null)?{mean:delta.reduce((a,b)=>a+b,0)/delta.length,max:Math.max(...delta)}:null;
-    return {...totals,tokens,failures};
+    const byPolicy=m==='control'?undefined:Object.fromEntries(ref.policies.map(policy=>{
+      const pairs=runs.flatMap(r=>r.blocks.filter(b=>b.policy===policy).map(b=>{
+        const row=r.rows[b.row];
+        function outcome(mode:Mode){
+          const g=grade(row.expected,b.attempts[mode]!,policy);
+          return {strict:g.success,unsafe:g.unsafeAdvance,duplicates:g.avoidableRepeats};
+        }
+        return {id:row.id,base:outcome('control'),candidate:outcome(m)};
+      }));
+      return [policy,sensitivity(pairs)];
+    }));
+    return {...totals,tokens,failures,sensitivity:byPolicy};
   };
   const models=runs.map(r=>r.model);
   const coverage={cases:[...new Set(ref.rows.map(r=>r.id))],receivers:[...new Set(ref.rows.map(r=>r.target))],

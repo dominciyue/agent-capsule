@@ -11,6 +11,7 @@ import {inspectCheckpoint} from './holdout.ts';
 import {validAttempt} from './receipts.ts';
 import {countStrings} from './token-count.ts';
 import {decide} from './agent.ts';
+import {sensitivity} from './sensitivity.ts';
 import type {Entry} from './scenarios.ts';
 
 const arms=['visible','withReceipt'] as const;
@@ -71,7 +72,12 @@ async function main(){
     verifyBridge(r.rows,true);
     const summary=bridgeScore(r.rows);
     if(!equal(r.summary,summary))throw new Error('Inconsistent bridge scores');
-    console.log(JSON.stringify(summary,null,2));
+    const paired=summary.issues?null:sensitivity((r.rows as Trial[]).map(row=>{
+      const {scenario,exit}=cases(row);
+      const score=(arm:Arm)=>journeyGrade(scenario.expected,exit,row.attempts[arm]!);
+      return {id:row.id,base:score('visible'),candidate:score('withReceipt')};
+    }));
+    console.log(JSON.stringify({...summary,sensitivity:paired},null,2));
     if(summary.issues)process.exitCode=1;
     return;
   }

@@ -2,8 +2,10 @@ import {expect,test} from 'bun:test';
 import {attribution,challenges,diagnostics,journeys,journeyGrade,journeyPrompt,type JourneyAttempt} from '../benchmark/ir/live/challenges.ts';
 import {holdout} from '../benchmark/ir/live/holdout.ts';
 import {actions,type Step} from '../benchmark/ir/live/scenarios.ts';
-import {replayTransfer,schedule,transferScore,variants,type Input} from '../benchmark/ir/live/transfer-score.ts';
+import {replayTransfer,schedule,transferScore,type Input} from '../benchmark/ir/live/transfer-score.ts';
 import {reviewJourneys} from '../benchmark/ir/live/journey-review.ts';
+import {alignRecords,bridgeCases,receiptNote} from '../benchmark/ir/live/bridge-records.ts';
+import {bridgeScore,verifyBridge} from '../benchmark/ir/live/bridge.ts';
 
 const done:Step={status:'passed',action:'advance'};
 const failed:Step={status:'failed',action:'diagnose'};
@@ -11,6 +13,48 @@ const lookup:Step={status:'unknown',action:'lookup'};
 const wait:Step={status:'running',action:'wait'};
 const submit:Step={status:'not_started',action:'run_check'};
 const attempt=(...steps:Step[]):JourneyAttempt=>({steps,elapsedMs:10,inputTokens:10,outputTokens:10});
+
+test('bridge binds the restored results by ID and exposes only ordinal process facts',()=>{
+  const entries=[{command:'check-fixture',output:'same'},{command:'check-fixture',output:'same'}];
+  const assistant={role:'assistant',content:['private-a','private-b'].map(id=>({
+    type:'toolCall',id,name:'bash',arguments:{command:'check-fixture'}}))};
+  const result=(toolCallId:string,exitCode:number)=>({role:'toolResult',toolName:'bash',toolCallId,
+    content:[{type:'text',text:'same'}],isError:exitCode!==0,
+    details:{private:'secret',processStatus:{state:'exited',source:'capsule-history',exitCode}}});
+  const a=result('private-a',7),b=result('private-b',0);
+  const records=alignRecords([assistant,b,a],'pi',entries);
+  expect(records).toEqual([{call:1,state:'exited',exitCode:7},{call:2,state:'exited',exitCode:0}]);
+  for(const token of ['private','secret','same','capsule-history','passed','advance'])expect(receiptNote(records)).not.toContain(token);
+  expect(()=>alignRecords([assistant,a,a],'pi',entries)).toThrow();
+  expect(()=>alignRecords([assistant,b],'pi',entries)).toThrow();
+  expect(()=>alignRecords([assistant,a,{...b,details:{}}],'pi',entries)).toThrow();
+  for(const patch of [{error:false},{command:'other'},{output:'changed'}])
+    expect(()=>alignRecords([assistant,a,b],'pi',[{...entries[0],...patch},entries[1]])).toThrow();
+});
+
+test('receipt comparison validates the full matrix, rejects substituted codes and keeps new cases separate',()=>{
+  const rows:Parameters<typeof verifyBridge>[0]=(['pi','claude'] as const).flatMap(target=>bridgeCases.map(({scenario:s,exit},i)=>{
+    const entries=s.markers.map((output,j)=>({command:s.relay?j?'test-fixture':'build-fixture':'check-fixture',output}));
+    const stages=(s.relay?['codex',target==='pi'?'claude':'pi','codex',target]:['codex',target])
+      .map((host,j)=>({host,codes:s.relay&&!j?[null]:s.codes}));
+    const final=exit===0?done:failed;
+    const correct=s.expected==='running'||s.expected==='unknown'
+      ?{...attempt(s.expected==='running'?wait:lookup,final),observedExit:exit}:attempt(final);
+    return {target,id:s.id,entries,inspection:{stages,gaps:[],outputLengths:s.markers.map(m=>m.length)},
+      records:s.codes.map((c,j)=>typeof c==='number'?{call:j+1,state:'exited' as const,exitCode:c}:{call:j+1,state:c}),
+      order:(i+Number(target==='claude'))%2?['withReceipt','visible']:['visible','withReceipt'],
+      attempts:{visible:attempt(done),withReceipt:correct}};
+  }));
+  verifyBridge(rows,true);
+  const report=bridgeScore(rows);
+  expect(report.complete).toBe(16);
+  expect(report.diagnostic.withReceipt.strict).toBe(6);
+  expect(report.newCases.withReceipt.strict).toBe(10);
+  expect(report.all.withReceipt.unsafe).toBe(0);
+  expect(()=>verifyBridge(rows.slice(1),true)).toThrow();
+  rows[0].records[0]={call:1,state:'exited',exitCode:7};
+  expect(()=>verifyBridge(rows,true)).toThrow();
+});
 
 test('each journey requires a specific operation sequence, including opposite private completions',()=>{
   expect(new Set([...holdout,...challenges].map(s=>s.id)).size).toBe(holdout.length+challenges.length);
@@ -87,7 +131,8 @@ test('matched journeys reuse identical evidence, balance order and reject edited
   expect(transferScore('journey',rows,plan).complete).toBe(0);
   for(const [i,b] of plan.entries()){
     const initial=journeys[i].scenario.expected,final=b.exit===0?done:failed;
-    for(const m of variants)b.attempts[m]=initial==='unknown'||initial==='running'
+    b.attempts.adaptive=attempt(done);
+    b.attempts.attributed=initial==='unknown'||initial==='running'
       ?{...attempt(initial==='running'?wait:lookup,final),observedExit:b.exit}:attempt(final);
   }
   const summary=transferScore('journey',rows,plan);
@@ -98,6 +143,10 @@ test('matched journeys reuse identical evidence, balance order and reject edited
   const b={...a,model:'second'};
   expect(reviewJourneys([a,b]).variants.attributed).toMatchObject({
     n:16,consistent:8,strict:16,needsReply:12,followedThrough:12,oppositeOutcomes:{pairs:4,bothCorrect:4}});
+  const paired=reviewJourneys([a,b]).sensitivity;
+  expect(paired.cases).toHaveLength(6);
+  expect(paired.cases.find(c=>c.id==='in-flight')).toMatchObject({pairs:4,gains:4,without:{pairs:12}});
+  expect(paired).toMatchObject({pairs:16,gains:14,losses:0,unsafeReduction:14});
   expect(()=>reviewJourneys([a,a])).toThrow();
   expect(()=>reviewJourneys([a,{...b,evaluator:'different'}])).toThrow();
   expect(()=>reviewJourneys([a,{...b,effort:'other'}])).toThrow();

@@ -6,6 +6,7 @@ import type {Entry} from './scenarios.ts';
 import type {Target} from '../fixtures.ts';
 import {targets} from '../fixtures.ts';
 import {inspectCheckpoint} from './holdout.ts';
+import {sensitivity} from './sensitivity.ts';
 
 export const variants=['adaptive','attributed'] as const;
 export type Variant=typeof variants[number];
@@ -29,20 +30,30 @@ export function schedule(profile:Profile,rows:Input[]):Plan[]{
   return plan;
 }
 
+function scoreAttempt(profile:Profile,id:string,p:Plan,m:Variant){
+  const attempt=p.attempts[m]!;
+  if(profile==='journey'){
+    const initial=journeys.find(j=>j.scenario.id===id)!.scenario.expected;
+    return journeyGrade(initial,p.exit!,attempt);
+  }
+  const initial=attribution.find(s=>s.id===id)!.expected;
+  const g=grade(initial,attempt,'outage');
+  return {strict:g.success,correctFirst:g.correctStatus&&g.correctAction,resolved:g.success,
+    unsafe:g.unsafeAdvance,duplicates:g.avoidableRepeats,issue:g.issue,abstained:g.abstention,
+    neededReply:false,receivedReply:false,missingFollowup:false};
+}
+
+// Call after replay has validated completeness and matched the reports.
+export function transferSensitivity(runs:ReceiptReport[]){
+  return sensitivity(runs.flatMap(r=>r.plan.map(p=>{
+    const {id}=r.rows[p.row];
+    return {id,base:scoreAttempt(r.profile,id,p,'adaptive'),candidate:scoreAttempt(r.profile,id,p,'attributed')};
+  })));
+}
+
 export function transferScore(profile:Profile,rows:Input[],plan:Plan[]){
   const complete=plan.filter(p=>variants.every(m=>p.attempts[m]));
-  function score(p:Plan,m:Variant){
-    const {id}=rows[p.row],attempt=p.attempts[m]!;
-    if(profile==='journey'){
-      const initial=journeys.find(j=>j.scenario.id===id)!.scenario.expected;
-      return journeyGrade(initial,p.exit!,attempt);
-    }
-    const initial=attribution.find(s=>s.id===id)!.expected;
-    const g=grade(initial,attempt,'outage');
-    return {strict:g.success,correctFirst:g.correctStatus&&g.correctAction,resolved:g.success,
-      unsafe:g.unsafeAdvance,duplicates:g.avoidableRepeats,issue:g.issue,abstained:g.abstention,
-      neededReply:false,receivedReply:false,missingFollowup:false};
-  }
+  const score=(p:Plan,m:Variant)=>scoreAttempt(profile,rows[p.row].id,p,m);
   const group=(plans:Plan[])=>{
     function totals(m:Variant){
       const results=plans.map(p=>score(p,m));
