@@ -2,6 +2,7 @@ import {t3Provider} from './harnesses/t3code/target.ts';
 import {harnessDialects} from './harnesses/tool-catalog.ts';
 import {requireReceiver} from './harnesses/catalog.ts';
 import {codexShellScript} from './codex-shell-trace.ts';
+import {omittedShellBody} from './process-status.ts';
 import {relocateBuiltinPaths,type ToolPathBindings} from './tool-paths.ts';
 import {CODEX_PATCH_PROGRAM,parseCodexPatch} from './codex-patch.ts';
 import {isAbsolute, resolve} from 'node:path';
@@ -637,6 +638,9 @@ export function translateBuiltinResult(mapping: BuiltinCallMapping, content: Jso
       }
       return textBlock(`[Imported ${mapping.source} foreground shell result]\n${text}`);
     }
+    // Keep the first failure label visible to clients that omit error
+    // flags, without adding another copy on every calls-only handoff.
+    if(isError&&text!=='[omitted]'&&omittedShellBody(text))return block;
     if(isError)return textBlock(`[Imported ${mapping.source} ${mapping.sourceName} failure]\n${text}`);
     if(mapping.result.kind==='claude-read'){
       if(mapping.source==='claude'){

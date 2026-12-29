@@ -50,6 +50,32 @@ test('selected Codex turns keep the observed failure without retaining omitted o
   });
 },30_000);
 
+test('an omitted error survives relay through another client without fabricating an exit',async()=>{
+  await withProduct(current,async(root,api)=>{
+    const f=fixture(root,api);
+    const source=f.source('codex',[...begin('Check status'),...job('x',17),...job('y',0),...job('z'),message('assistant','Done')]);
+    const options=api.saveSettings({chat:'calls',workspace:'none',skills:'none'});
+    const id=(await api.deriveWithReview(f.store,source,{...options,ref:'reduced'})).image;
+    for(const client of ['pi','claude'] as const){
+      let current=id;
+      for(const host of [client,'codex','pi','claude','codex'] as const){
+        const receiver=f.receive(current,host);
+        current=receiver.recapture();
+        const jobs=f.view(current).filter(m=>m.role==='toolResult');
+        expect(jobs.map(m=>m.isError)).toEqual([true,false,false]);
+        expect(content(jobs[0])).toBe('[Imported codex exec_command failure]\n[omitted]');
+        for(const m of jobs){
+          expect(content(m)).toContain('[omitted]');
+          expect(content(m)).not.toContain('RAW-');
+          const status=(m.details as RecordValue|undefined)?.processStatus as RecordValue|undefined;
+          expect(status?.exitCode).toBeUndefined();
+          if(status)expect(status.state).toBe('unknown');
+        }
+      }
+    }
+  });
+},30_000);
+
 test('a different turn with a reused call ID cannot certify an unobserved pass',async()=>{
   await withProduct(current,async(root,api)=>{
     const f=fixture(root,api);

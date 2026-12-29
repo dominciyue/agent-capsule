@@ -80,6 +80,12 @@ export function displayProcess(message:RecordValue,content:RecordValue[],target:
   return [text('[Process '+brief+']\n'),...content];
 }
 
+// Only a shape check for a separately supplied, bound failure flag. Neither
+// the placeholder nor an imported label establishes a failure on its own.
+export function omittedShellBody(value:unknown):boolean{
+  return typeof value==='string'&&/^(?:\[Imported (?:codex exec_command|pi bash|claude Bash) failure\]\n)*\[omitted\]$/.test(value);
+}
+
 // Keep Capsule's provenance on the transcript row, outside provider payloads.
 // A receiver may discard it. Do not simulate a native process completion.
 export function processReceipt(message:RecordValue):RecordValue {

@@ -3,7 +3,7 @@ import {desktopMessages,humanInput,humanPreview,submittedText} from './desktop-t
 import {codexBuiltinName,codexBuiltinNames} from './codex-builtins.ts';
 import {groupCodexCalls} from './codex-calls.ts';
 import {codexExitIndex,codexResult} from './fold-tool-result.ts';
-import {processReceipt,receiptDetails} from './process-status.ts';
+import {omittedShellBody,processReceipt,receiptDetails} from './process-status.ts';
 import {DatabaseSync} from './sqlite.ts';
 import {codexBuffers} from './codex-io.ts';
 import {closeSync, existsSync, realpathSync,unlinkSync, openSync, writeFileSync} from 'node:fs';
@@ -380,8 +380,9 @@ export function projectCodexItem(p:RecordValue,pending:CodexPending,emit:(value:
     // tool provenance are available. Stdout may contain arbitrary examples.
     // A calls-only export can retain an error bit but no exit code. Accept
     // this annotation only on the omitted result of the associated shell call.
-    const omitted=name==='exec_command'&&p.type==='function_call_output'&&result==='[omitted]'&&receipt===undefined&&
-      record(omittedError)&&omittedError.version===1&&omittedError.callId===id&&Object.keys(omittedError).length===2;
+    const omitted=name==='exec_command'&&p.type==='function_call_output'&&receipt===undefined&&
+      record(omittedError)&&omittedError.version===1&&omittedError.callId===id&&Object.keys(omittedError).length===2&&
+      omittedShellBody(result);
     const isError=omitted||name==='apply_patch'&&typeof result==='string'&&
       /^(?:apply_patch verification failed|Exit code: (?!0\b)-?\d+)/.test(result);
     emit({role:'toolResult',toolName:typeof name==='string'?name:'',toolCallId:id,content,isError,timestamp:time,
@@ -891,7 +892,7 @@ export function* codexFromView(messages:Iterable<RecordValue>,cwd:string,session
       let annotation:RecordValue={};
       if(message.toolName==='exec_command'){
         annotation=processReceipt(message);
-        if(kind==='function_call'&&output==='[omitted]'&&message.isError===true&&
+        if(kind==='function_call'&&message.isError===true&&omittedShellBody(output)&&
           (!annotation.capsuleProcessStatus||record(annotation.capsuleProcessStatus)&&annotation.capsuleProcessStatus.state==='unknown'))
           annotation={capsuleOmittedError:{version:1,callId:id}};
       }
