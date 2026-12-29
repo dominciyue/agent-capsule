@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {current} from '../benchmark/ir/product.ts';
 import {exercise,selection,withProduct} from '../benchmark/ir/run.ts';
-import {fixture,outcome,outcomes,parallel,targets,tools} from '../benchmark/ir/fixtures.ts';
+import {command,event,fixture,jsonl,outcome,outcomes,parallel,targets,tools} from '../benchmark/ir/fixtures.ts';
 import {supportedDisplays} from '../src/process-status.ts';
 import {holdout,inspectCheckpoint,restoreCheckpoint} from '../benchmark/ir/live/holdout.ts';
 import {join} from 'node:path';
@@ -55,6 +55,25 @@ test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(()=>selection(['IR-000'])).toThrow();
   expect(()=>selection(['IR-001','IR-001'])).toThrow();
 });
+
+test('an appended malformed completion invalidates a cached pass for the same reference',async()=>{
+  await withProduct(current,async(root,api)=>{
+    const f=fixture(root,api);
+    f.source('codex',tools(command('same log',0)));
+    const file=f.sourceFile('codex');
+    const save=()=>api.save(f.store,{harness:'codex',session:file,workspace:f.work,workspaceMode:'none',ref:'cache-trial'});
+    const result=(image:string)=>outcome(f.view(image).find(row=>row.role==='toolResult')!);
+    const first=save();
+    expect(result(first.image)).toMatchObject({state:'exited',exit:0});
+    expect(save().sessionCache).toBe('hit');
+    writeFileSync(file,jsonl([event({type:'exec_command_end',call_id:'job',exit_code:null})]),{flag:'a'});
+    const changed=save();
+    expect(changed.sessionCache).toBe('miss');
+    expect(result(changed.image)).toMatchObject({state:'unknown',exit:null});
+    expect(result(first.image)).toMatchObject({state:'exited',exit:0});
+    expect(save().sessionCache).toBe('hit');
+  });
+},30_000);
 
 test('seeded status checks are reproducible and survive shuffled event order and a return trip',async()=>{
   const samples=generate(42,24);
