@@ -8,6 +8,8 @@ The [robustness suite](live/ROBUSTNESS.md) adds seeded round trips, held-out cas
 
 The [delivery and workspace trials](live/DELIVERY.md) measure whether a handoff produces a tested change and when a previous validation can still apply.
 
+The [follow-up experiments](RESEARCH.md) cover selective sharing, diagnostic retention, client compaction, repeated saves and incremental transport. They include measured counterexamples and the limits of each prototype.
+
 Use this offline suite to compare how two versions of Capsule preserve evidence during a handoff. Each case supplies synthetic native records or a capture fixture, a destination and an independent expectation. The runner exercises real saves, projections, restores and bundle imports in temporary directories. It never issues a model request, executes a historical command or registers a desktop session.
 
 ## Run
@@ -21,6 +23,16 @@ bun run benchmark:ir --json
 bun run benchmark:ir --output baseline.json
 bun --no-env-file test test/ir-scoring.test.ts test/ir-benchmark.test.ts
 ```
+
+For a broader verification run, use the following commands on a clean build. Quick and extended runs check 12 and 14 stages respectively. They require no installed agent, provider, tokenizer or credentials. The extended run includes isolated malformed commands, larger output matrices and same-tick file rewrites through 16 MiB plus one byte. Allow several minutes.
+
+```sh
+bun run benchmark:ir:verify --output ../quick.json
+bun run benchmark:ir:verify --extended --output ../extended.json
+bun run benchmark:ir:verify --review ../extended.json
+```
+
+Recorded runs require clean product and evaluator inputs. Use an unrecorded run while editing. Review checks the stage order, counts, source tree, build fingerprints, pins, platform and Bun version. A later documentation commit can still review the same inputs. Keep the recorded revision reachable. Review checks consistency and does not rerun the stages or authenticate a report. The optional client and compression experiments are separate.
 
 Normal runs print the outcome of each case and return 0 when the suite completes. Use `--check` to return 1 if any expectation is unmet. Invalid input or an incomplete run returns 2. A report is written only after the selected cases finish. Choose a new file each time. The runner refuses to overwrite files.
 

@@ -25,6 +25,8 @@ Review one completed report or give a second compatible one. These commands need
 bun run benchmark:ir:delivery --report ../delivery-a.json --report ../delivery-b.json --retest
 bun run benchmark:ir:dispatch --report ../delivery-a.json --report ../delivery-b.json
 bun run benchmark:ir:drift --report ../drift-a.json --report ../drift-b.json --retest
+bun run benchmark:ir:dispatch --report ../drift-a.json --report ../drift-b.json
+bun run benchmark:ir:impact --report ../delivery-a.json --report ../delivery-b.json --report ../drift-a.json --report ../drift-b.json --retest --output ../impact.json
 ```
 
 The reviewer reads tracked blobs from the recorded Git revision without checking them out. It verifies source, fixture, evaluator and pin digests, then requires matching recorded workers, platform, client versions, decision configuration, tokenization and ordered observations within a comparison. Reports with the same run identity cannot be pooled twice. Worker digests are compared as recorded. This is a consistency check. It cannot authenticate a report or reproduce a stochastic decision. Keep the raw reports private and retain the commit history needed for review.
@@ -72,6 +74,21 @@ The live drift trial holds the historical record fixed. Two ordinary projects, b
 | gpt-5.6-luna | With comparison | 21/32 | 28/32 | 0 | 0 | 4 |
 
 The note added 16.5 prompt tokens on average. Across 64 pairs, strict outcomes improved from 23 to 53, with 32 gains and two losses. Acceptance went from 55 to 60. Unsafe advances fell from eight to zero and unnecessary repairs from 17 to seven. Total lookups **increased** from 27 to 32. On changed inputs, lookups rose from 11 to 32 and acceptance rose from 24 to 32. On unchanged inputs, 16 redundant checks disappeared, but repeated terminal operations reduced acceptance from 31 to 28. Reporting both strata prevents the aggregate gain from hiding this regression.
+
+### Where the gain comes from
+
+The [paired analysis](impact.ts) keeps the two experiments separate. It counts a lookup as useful only when the initial result needs confirmation and the first lookup actually supplies it. Waiting, starting a new check and repeating a terminal operation are separate behaviors. Each matched condition contributes one pair. Additional runs of one model increase its weight in a pooled result.
+
+| Receiver | Strict, history → comparison | Accepted, history → comparison | Broken advances | Unnecessary repairs |
+| --- | ---: | ---: | ---: | ---: |
+| Pi, 32 pairs | 11 → 28 | 29 → 31 | 3 → 0 | 9 → 3 |
+| Claude Code, 32 pairs | 12 → 25 | 26 → 29 | 5 → 0 | 8 → 4 |
+
+Holding the within-group mix fixed, the acceptance difference is −3/32 when the checked inputs match and +8/32 when they differ. Weighting the second group by a fraction `p` gives `(11p − 3) / 32`. This crosses zero at 3/11, or 27.3%. Total lookups cross at 16/37, or 43.2%. These are sensitivity calculations on two project families. Neither fraction estimates the prevalence of changes in the field. The experiment ran each condition once.
+
+Across the 64 pairs the comparison yielded 21 more useful lookups, 16 fewer unnecessary lookups, three more repeated terminals and eight more queue operations. The recorded whole-session input total rose by 96,163 tokens. That includes the agent scaffold and extra turns. Charging only for the 16.5-token comparison note would miss these costs.
+
+Replaying the same consecutive-terminal rule on drift recovers one history artifact and four comparison artifacts, all on matching inputs. Every duplicate was an identical diagnosis in one gpt-5.6-luna submission. On the reconstructed receiving files, simulated acceptance becomes 56/64 and 64/64, while the eight unsafe history advances remain. No model was rerun or queue behavior changed. Applying this rule to real operations would require a reliable operation identity and a safe retry contract.
 
 ### Limits on reuse
 
