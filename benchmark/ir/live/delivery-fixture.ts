@@ -69,12 +69,16 @@ export function workspaceId(d:Delivery){
 export function helperId(d:Delivery,repaired:boolean){
   return createHash('sha256').update(functionSource(d.job.helper,d.fixed||repaired)).digest('hex');
 }
-export function measureDelivery(root:string,d:Delivery){
+function verifyFiles(root:string,d:Delivery){
   const {job}=d;
   for(const [file,expected] of [[corePath(job),functionSource(job.core,true)],
     [helperPath(job),functionSource(job.helper,d.fixed)],['validate.mjs',validation(job,d.log)]]){
     if(readFileSync(join(root,file),'utf8')!==expected)throw new Error('Unexpected project bytes for '+d.id);
   }
+}
+
+export function measureDelivery(root:string,d:Delivery){
+  verifyFiles(root,d);
   const node=Bun.which('node');
   if(!node)throw new Error('Node required for validation');
   // Only the fixed, byte-checked fixture can execute. Never use a command
@@ -105,6 +109,7 @@ export function deliver(d:Delivery,steps:Step[]){
   const root=mkdtempSync(join(tmpdir(),'ir-delivery-'));
   try{
     stageDelivery(root,d);
+    verifyFiles(root,d);
     const {job}=d;
     if(plan.repaired)writeFileSync(join(root,helperPath(job)),functionSource(job.helper,true));
     put(root,'test/original.test.mjs',testSource(job));

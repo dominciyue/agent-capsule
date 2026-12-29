@@ -1,10 +1,10 @@
 import {isDeepStrictEqual as equal,parseArgs} from 'node:util';
-import {createHash} from 'node:crypto';
 import {readFileSync,renameSync,writeFileSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {targets} from '../fixtures.ts';
 import {current,provenance} from '../product.ts';
-import {probe,version,fingerprint} from './run.ts';
+import {probe,version} from './run.ts';
+import {deliveryFiles,evaluatorId,verifyRevision} from './revision.ts';
 import {decide} from './agent.ts';
 import {deliveries,deliver} from './delivery-fixture.ts';
 import {displays,displayOrder,deliveryScore,verifyDelivery,type Row} from './delivery-score.ts';
@@ -29,12 +29,35 @@ export function replayDelivery(r:{format:string;mode:string;state:string;rows:Ro
   return summary;
 }
 
+type Recorded=Parameters<typeof replayDelivery>[0]&{started:string;node:string;effort:string;environment:ReturnType<typeof provenance>};
+export function compareDeliveries(runs:Recorded[],retest=false){
+  if(!runs.length)throw new Error('Missing reports');
+  const signatures=new Set<string>();
+  let previous:unknown;
+  const summaries=runs.map(r=>{
+    const summary=replayDelivery(r,retest);
+    verifyRevision(r.environment,r.evaluator,deliveryFiles);
+    const {revision,...rest}=r.environment;
+    if(!revision||!r.node||!r.effort||!Number.isFinite(Date.parse(r.started)))throw new Error('Missing environment');
+    const signature={environment:rest,node:r.node,clients:r.clients,agent:r.agent,effort:r.effort,tokenizer:r.tokenizer,
+      evaluator:r.evaluator,rows:r.rows.map(({attempts,...row})=>row)};
+    const key=r.model+'/'+r.started;
+    if(signatures.has(key)||previous&&!equal(previous,signature))throw new Error('Duplicate or incompatible delivery trials');
+    signatures.add(key);
+    previous=signature;
+    return summary;
+  });
+  if(runs.length===1)return summaries[0];
+  if(summaries.some(s=>s.issues))throw new Error('Incomplete matched delivery trials');
+  return {format:'capsule-ir-delivery-review/v1',models:runs.map(r=>r.model),...deliveryScore(runs.flatMap(r=>r.rows))};
+}
+
 async function main(){
   const {values:v}=parseArgs({options:{mode:{type:'string',default:'wire'},model:{type:'string'},tokens:{type:'boolean'},
-    output:{type:'string'},report:{type:'string'},retest:{type:'boolean'},concurrency:{type:'string',default:'2'},help:{type:'boolean'}}});
-  if(v.help){console.log('bun run benchmark:ir:delivery --output NEW.json [--tokens] [--mode live --model ID --concurrency 1..3] | --report COMPLETED.json [--retest]');return;}
+    output:{type:'string'},report:{type:'string',multiple:true},retest:{type:'boolean'},concurrency:{type:'string',default:'2'},help:{type:'boolean'}}});
+  if(v.help){console.log('bun run benchmark:ir:delivery --output NEW.json [--tokens] [--mode live --model ID --concurrency 1..3] | --report COMPLETED.json [--report SECOND.json] [--retest]');return;}
   if(v.report){
-    const summary=replayDelivery(JSON.parse(readFileSync(v.report,'utf8')),v.retest);
+    const summary=compareDeliveries(v.report.map(file=>JSON.parse(readFileSync(file,'utf8'))),v.retest);
     console.log(JSON.stringify(summary,null,2));
     if(summary.issues)process.exitCode=1;
     return;
@@ -44,10 +67,9 @@ async function main(){
     !Number.isInteger(concurrency)||concurrency<1||concurrency>3)throw new Error('Invalid selection. Use --help.');
   const output=resolve(v.output),environment=provenance(current);
   if(live&&environment.dirty)throw new Error('Use a clean checkout for live delivery');
-  const hash=createHash('sha256').update(fingerprint());
-  for(const name of ['delivery.ts','delivery-score.ts','receipts.ts','sensitivity.ts','token-count.ts'])
-    hash.update(name).update('\0').update(readFileSync(join(import.meta.dir,name),'utf8').replaceAll('\r\n','\n')).update('\0');
-  const meta={format,mode:v.mode,evaluator:hash.digest('hex'),started:new Date().toISOString(),environment,
+  const evaluator=evaluatorId(deliveryFiles);
+  if(live)verifyRevision(environment,evaluator,deliveryFiles);
+  const meta={format,mode:v.mode,evaluator,started:new Date().toISOString(),environment,
     node:version('node'),clients:{pi:version(process.env.CAPSULE_IR_PI_CLI??'pi'),claude:version(process.env.CAPSULE_CLAUDE_BINARY??'claude')},
     ...(live?{agent:version(cli),model:v.model,effort:'low',concurrency}:{})};
   writeFileSync(output,JSON.stringify({...meta,state:'probing'}),{flag:'wx',mode:0o600});
