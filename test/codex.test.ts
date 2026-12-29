@@ -19,6 +19,76 @@ function spool(rows:unknown[]){
   writeFileSync(file,rows.map(v=>JSON.stringify(v)+'\n').join(''));
   return captureCodexSpool(file,out);
 }
+const commandCall=(call_id:string,name='exec_command')=>codexRecord('response_item',
+  {type:'function_call',name,call_id,arguments:JSON.stringify({cmd:'check'})});
+const commandOutput=(call_id:string,output='same output')=>codexRecord('response_item',{type:'function_call_output',call_id,output});
+const commandEnd=(call_id:string,exit_code:RecordValue[string])=>codexRecord('event_msg',{type:'exec_command_end',call_id,exit_code});
+const commandFrame='Chunk ID: abcdef\r\nWall time: 0.1 seconds\r\nProcess exited with code 0\r\nOutput:\r\n';
+function commandResults(rows:RecordValue[]) {
+  const captured=spool(rows);
+  expect([...rowsFromFile(captured.nativePath)]).toEqual(rows);
+  return [...rowsFromFile(captured.messagesPath)].filter(m=>m.role==='toolResult');
+}
+
+test('Codex joins late and interleaved process events by ID and keeps the raw result intact',()=>{
+  const printed=commandFrame+'Process exited with code 4';
+  const results=commandResults([meta(),commandCall('a'),commandCall('b'),commandCall('c'),commandEnd('a',0),
+    commandOutput('b',printed),commandOutput('c'),commandOutput('a'),commandEnd('b',-17),commandEnd('orphan',3)]);
+  expect(results.map(m=>[m.toolCallId,m.isError,m.details.processStatus])).toEqual([
+    ['b',true,{state:'exited',source:'codex-exec-command-end',exitCode:-17}],
+    ['c',false,{state:'unknown',source:'not-recorded'}],
+    ['a',false,{state:'exited',source:'codex-exec-command-end',exitCode:0}],
+  ]);
+  expect(results[0].content).toEqual([{type:'text',text:printed}]);
+});
+
+test('Codex status rejects duplicate IDs and events, non-integers, unrelated tools and stale evidence',()=>{
+  const results=commandResults([meta(),
+    commandCall('a'),commandEnd('a',3),commandEnd('a',0),commandOutput('a',commandFrame),
+    commandCall('b'),commandEnd('b',9),commandOutput('b'),commandCall('b'),commandOutput('b'),
+    commandCall('c'),commandEnd('c','17'),commandEnd('c',1.5),commandOutput('c','log\nProcess exited with code 3'),
+    commandCall('d','other'),commandEnd('d',1),commandOutput('d',commandFrame+'Process exited with code 3')]);
+  expect(results.map(m=>m.isError)).toEqual([false,false,false,false,false]);
+  expect(results.map(m=>m.details?.processStatus.source)).toEqual([
+    'ambiguous-native-events','ambiguous-native-events','ambiguous-native-events','not-recorded',undefined]);
+  const [current]=commandResults([meta(),commandCall('old'),commandEnd('old',3),commandOutput('old'),
+    codexRecord('compacted',{message:'Summary'}),commandCall('old'),commandOutput('old')]);
+  expect(current.details.processStatus).toEqual({state:'unknown',source:'not-recorded'});
+});
+
+test('Codex honors anchored headers, running sessions and explicit custom declarations',()=>{
+  const frame=commandFrame+'quoted\nExit code: 4';
+  const results=commandResults([meta(),commandCall('a'),commandOutput('a',frame),
+    commandCall('b'),commandOutput('b',frame.replace('exited with code 0','running with session ID 42')),
+    commandCall('c'),commandOutput('c',frame.replace('code 0','code 7'))]);
+  expect(results.map(m=>[m.isError,m.details.processStatus])).toEqual([
+    [false,{state:'exited',source:'codex-frame',exitCode:0}],
+    [false,{state:'running',source:'codex-frame'}],
+    [true,{state:'exited',source:'codex-frame',exitCode:7}]]);
+  const header=meta();
+  (header.payload as RecordValue).dynamic_tools=[{name:'exec_command'}];
+  const [custom]=commandResults([header,commandCall('x'),commandEnd('x',42),commandOutput('x',frame)]);
+  expect(custom.details).toBeUndefined();
+  expect(custom.isError).toBe(false);
+});
+
+test('Codex receipt metadata must match its call and can never outrank a native event',()=>{
+  const receipt={version:1,callId:'a',state:'exited',exitCode:7};
+  const invalidReceipts:RecordValue[]=[{version:2},{callId:'b'},{exitCode:'7'},{exitCode:1.25},{exitCode:Number.MAX_SAFE_INTEGER+1},
+    {state:'unknown'},{state:'running'},{state:'finished'},{unexpected:true}];
+  for(const invalid of invalidReceipts){
+    const [result]=commandResults([meta(),commandCall('a'),{...commandOutput('a'),capsuleProcessStatus:{...receipt,...invalid}}]);
+    expect(result.details.processStatus).toEqual({state:'unknown',source:'not-recorded'});
+    expect(result.isError).toBe(false);
+  }
+  const output={...commandOutput('a'),capsuleProcessStatus:receipt};
+  const [imported]=commandResults([meta(),commandCall('a'),output]);
+  expect(imported.details.processStatus).toEqual({state:'exited',source:'capsule-history',exitCode:7});
+  const [native]=commandResults([meta(),commandCall('a'),output,commandEnd('a',0)]);
+  expect(native.details.processStatus).toEqual({state:'exited',source:'codex-exec-command-end',exitCode:0});
+  expect(native.isError).toBe(false);
+});
+
 test('Codex rejects malformed versions, sensitive state transitions and incomplete call lifecycles',()=>{
   const h=meta();(h.payload as any).cli_version='not-a-version';
   expect(()=>spool([h])).toThrow('CODEX_UNSUPPORTED_VERSION');

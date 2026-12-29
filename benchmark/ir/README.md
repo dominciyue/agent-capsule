@@ -59,7 +59,13 @@ In a Windows run against `79057c9`, 16 of 110 checks across 20 cases were unmet.
 | IR-004 | 3 | An error marker inside stdout changes the View and both target error flags. |
 | IR-013 | 4 | After returning to Codex, unknown and zero collapse and the structured failure flag is lost. |
 
-[Unit tests](../../test/ir-scoring.test.ts) check the evaluator with duplicate, missing, invented, reordered and contradictory records. The [integration gate](../../test/ir-benchmark.test.ts) permits only the exact known failing check keys and observations. It allows improvements. Remove each allowance in the same change that fixes the defect. Strict mode keeps reporting all gaps independently of CI.
+[Unit tests](../../test/ir-scoring.test.ts) check the evaluator with duplicate, missing, invented, reordered and contradictory records. The [integration gate](../../test/ir-benchmark.test.ts) requires every check to pass. The four original gaps above remain in the suite as regression cases.
+
+### Process evidence
+
+For a Codex shell call, a unique native command-end event supplies the exit code, even if the event follows the result. Duplicate events or reused call IDs make this evidence ambiguous. When no event is present, capture checks for a previously imported receipt or a complete provider header before the output boundary. Code-mode children keep their own frame evidence. Output-only chunks cannot erase a recorded exit. Conflicting codes, null and missing codes do not establish a successful exit.
+
+The View and Pi carry `details.processStatus`. Claude displays a separate note for a typed Codex exit or an unknown code-mode child outcome. Generated Claude and Codex transcripts can carry a versioned `capsuleProcessStatus` on the enclosing row, bound to the tool call ID. It contains only a state and an optional numeric code alongside its version and ID. This lets Capsule recapture the outcome without guessing from stdout or generating a native command-end event. A client that rewrites a transcript or supplies its own request archive may drop this extra metadata. These cases measure offline handoffs before a live continuation.
 
 ## Add a case
 

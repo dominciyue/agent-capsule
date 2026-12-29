@@ -208,7 +208,14 @@ export function codexShellResults(content:RecordValue[],count:number,failed:bool
     // emitted order and the number of frames establish an unambiguous pairing.
     if(parsed && frames.length && (count===1 || frames.length===count)){
       const assigned=count===1?frames:[frames[i]];
-      return {text:assigned.map(f=>f.output).join(''),error:failed || assigned.some(f=>typeof f.exit_code==='number'&&f.exit_code!==0)};
+      // Output-only chunks may surround the exit evidence. Conflicting
+      // codes cannot establish a single process outcome.
+      const code=assigned.find(f=>f.exit_code!=null)?.exit_code;
+      const status:RecordValue=typeof code==='number' && assigned.every(f=>f.exit_code==null || f.exit_code===code)
+        ? {state:'exited',source:'codex-desktop',exitCode:code}
+        : {state:'unknown',source:'codex-desktop'};
+      return {text:assigned.map(f=>f.output).join(''),error:failed || assigned.some(f=>typeof f.exit_code==='number'&&f.exit_code!==0),
+        details:{processStatus:status}};
     }
     if(count===1 && !/"chunk_id"\s*:/.test(raw))return {text:raw,error:failed};
     return {text:'Output retained in the source archive.',error:failed};

@@ -53,6 +53,15 @@ test('Desktop shell and opaque plugin activity survive as matched native blocks'
   }
 });
 
+test('code-mode chunks keep a unique exit code regardless of output ordering',()=>{
+  const plain=JSON.stringify({chunk_id:'x',output:'tail',exit_code:null});
+  const status=(chunks:string[])=>codexShellResults([{type:'text',text:chunks.join('\n')}],1,false)[0].details?.processStatus;
+  for(const chunks of [[plain,frame('failed',3)],[frame('failed',3),plain]])
+    expect(status(chunks)).toEqual({state:'exited',source:'codex-desktop',exitCode:3});
+  expect(status([frame('first',0),frame('second',3)])).toEqual({state:'unknown',source:'codex-desktop'});
+  expect(status([plain])).toEqual({state:'unknown',source:'codex-desktop'});
+});
+
 test('compound calls have distinct paired results and ambiguous output stays archived',()=>{
   const code='text(await Promise.all(['+one+','+two+']));';
   const events=[...rewriteToolMessages([wrap(code),output('['+frame('first')+','+frame('second',3)+']')],'codex','dsh','/work',[],{})];

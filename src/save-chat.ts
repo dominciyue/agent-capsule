@@ -5,7 +5,7 @@ import {codexLineageDescriptor} from './codex-lineage.ts';
 import {desktopMessages} from './desktop-text.ts';
 import {projectClaudeMessage} from './claude-checkpoint.ts';
 import {claudeFromView} from './claude-import.ts';
-import {codexExitIndex,foldResult,resultOutputBytes} from './fold-tool-result.ts';
+import {codexExitIndex,codexResult,foldResult,resultOutputBytes} from './fold-tool-result.ts';
 import {dshAuthoredView} from './dsh-authored-view.ts';
 import {groupCodexCalls} from './codex-calls.ts';
 import {codexFromView,codexTeachingMessages} from './codex-rollout.ts';
@@ -112,7 +112,7 @@ function* claudeTeaching(rows:Iterable<RecordValue>,db:DatabaseSync,selectedLeaf
     const message=row.message;
     const content=Array.isArray(message.content)?message.content.filter((b:RecordValue)=>!['thinking','redacted_thinking'].includes(String(b.type))):message.content;
     const projected:RecordValue[]=[];
-    projectClaudeMessage({...message,content},pending,m=>projected.push(m));
+    projectClaudeMessage({...message,content},pending,m=>projected.push(m),row.agentGoImport===1?row.capsuleProcessStatus:undefined);
     yield* projected;
   }
   if(pending.size)throw new Error('Incomplete Claude teaching tool history');
@@ -255,7 +255,7 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
       if(bytes>limit){
         message=foldResult(image.harness,call,message,bytes,workspace,header.agentGoToolDialect as RecordValue|undefined,nativeExit?.(id));
         folded++;
-      }
+      }else if(nativeExit)message=codexResult(call,message,header.agentGoToolDialect as RecordValue|undefined,nativeExit(id));
       terminal=false;
     }else if(message.role!=='user')throw new Error('Unsupported selected message role '+message.role);
     if(depth==='text'||depth==='calls'){

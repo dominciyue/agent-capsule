@@ -199,6 +199,7 @@ export function* rewriteToolMessages(messages: Iterable<RecordValue>, source: Ha
       } else if(call.mapping.result.kind==='codex-desktop-shell'){
         const results=codexShellResults(contentBlocks(message.content),call.ids.length,message.isError===true);
         for(const [index,result] of results.entries())yield {...message,toolCallId:call.ids[index],
+          ...(result.details?{details:result.details}:{}),
           toolName:call.mapping.calls[index].name,content:[{type:'text',text:result.text}],isError:result.error};
       } else for (const [index,targetId] of call.ids.entries()) {
         yield {...message,toolCallId:targetId,toolName:call.mapping.calls[index].name,content:translated.content,
