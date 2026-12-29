@@ -14,7 +14,7 @@ import {evaluatorId,verifyRevision} from './revision.ts';
 const files=['drift.ts','drift-projects.ts','drift-score.ts','delivery-score.ts','receipts.ts','sensitivity.ts',
   'token-count.ts','revision.ts','../validation-scope.ts'];
 const format='capsule-ir-drift/v1';
-type Trial={format:string;state:string;mode:string;rows:DriftRow[];summary:ReturnType<typeof driftScore>;model:string;
+type Trial={format:string;state:string;mode:string;rows:DriftRow[];summary:ReturnType<typeof driftScore>;model:string;started:string;node:string;effort:string;
   environment:ReturnType<typeof provenance>;agent:string;clients:Record<string,string>;tokenizer?:unknown;evaluator:string};
 
 export function reviewDrift(r:Trial,retest:boolean){
@@ -31,12 +31,33 @@ export function reviewDrift(r:Trial,retest:boolean){
   return summary;
 }
 
+export function compareDrift(reports:Trial[],retest=false){
+  if(!reports.length)throw new Error('No drift reports');
+  const seen=new Set<string>();
+  let prior:unknown;
+  for(const r of reports){
+    if(!Number.isFinite(Date.parse(r.started))||!r.effort||!r.node)throw new Error('Missing drift run identity');
+    const key=r.model+'/'+r.started;
+    if(seen.has(key))throw new Error('Duplicate drift run');
+    seen.add(key);
+    const {revision,...env}=r.environment;
+    const signature={env,node:r.node,agent:r.agent,clients:r.clients,evaluator:r.evaluator,tokenizer:r.tokenizer,effort:r.effort,
+      evidence:r.rows.map(({attempts,...row})=>row)};
+    if(!revision||prior&&!equal(prior,signature))throw new Error('Different scope, protocol or environment');
+    prior=signature;
+    const summary=reviewDrift(r,retest);
+    if(reports.length===1)return summary;
+    if(summary.issues)throw new Error('Drift trial has infrastructure issues');
+  }
+  return {format:'capsule-ir-drift-review/v1',models:reports.map(r=>r.model),...driftScore(reports.flatMap(r=>r.rows))};
+}
+
 async function main(){
   const {values:v}=parseArgs({options:{mode:{type:'string',default:'wire'},model:{type:'string'},tokens:{type:'boolean'},
-    output:{type:'string'},report:{type:'string'},retest:{type:'boolean'},help:{type:'boolean'}}});
-  if(v.help){console.log('bun run benchmark:ir:drift --output NEW.json [--tokens] [--mode live --model ID] | --report COMPLETED.json [--retest]');return;}
+    output:{type:'string'},report:{type:'string',multiple:true},retest:{type:'boolean'},help:{type:'boolean'}}});
+  if(v.help){console.log('bun run benchmark:ir:drift --output NEW.json [--tokens] [--mode live --model ID] | --report COMPLETED.json [--report SECOND.json] [--retest]');return;}
   if(v.report){
-    const summary=reviewDrift(JSON.parse(readFileSync(v.report,'utf8')),!!v.retest);
+    const summary=compareDrift(v.report.map(f=>JSON.parse(readFileSync(f,'utf8'))),!!v.retest);
     console.log(JSON.stringify(summary,null,2));
     if(summary.issues)process.exitCode=1;
     return;
