@@ -2,6 +2,8 @@
 
 For real agent decisions on resumed Pi and Claude Code requests, see [Agent continuation trials](live/README.md). Live inference is opt-in and runs separately from the offline suite.
 
+The [process display experiment](live/DISPLAY.md) measures the impact and token cost of making shell exits visible in those requests.
+
 Use this offline suite to compare how two versions of Capsule preserve evidence during a handoff. Each case supplies synthetic native records or a capture fixture, a destination and an independent expectation. The runner exercises real saves, projections, restores and bundle imports in temporary directories. It never issues a model request, executes a historical command or registers a desktop session.
 
 ## Run

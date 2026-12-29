@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
 import {displayProcess,processDisplays} from '../src/process-status.ts';
 import {rotation,modes,summarizeDisplays,type Block,type Surface} from '../benchmark/ir/live/display-score.ts';
+import {displayReport} from '../benchmark/ir/live/display-report.ts';
 import type {RecordValue} from '../src/types.ts';
 
 const text=(value:string)=>({type:'text',text:value});
@@ -91,4 +92,19 @@ test('display scores share complete blocks, distinguish outages, and retain fail
   expect(report.treatments.adaptive.policies.outage.identical.candidate.abstentions).toBe(1);
   expect(report.treatments.separate.policies.outage.all.candidate.issues).toBe(1);
   expect(report.treatments.separate.policies.outage.all.worse).toEqual(['pi/row/1']);
+});
+
+test('offline report recalculates live scores and rejects incomplete or inconsistent records',()=>{
+  const row:Surface={target:'pi',id:'not-started',expected:'not_started',evidence:{control:[],brief:[],separate:[],adaptive:[]}};
+  const ok={elapsedMs:42,inputTokens:10,outputTokens:5,steps:[{status:'not_started',action:'run_check'} as const]};
+  const block:Block={row:0,round:1,policy:'lookup',order:rotation(0),attempts:{control:ok,brief:ok,separate:ok,adaptive:ok}};
+  const report:Parameters<typeof displayReport>[0]={format:'capsule-ir-display/v1',mode:'live',state:'complete',
+    repeats:1,policies:['lookup'],rows:[row],blocks:[block],summary:summarizeDisplays([row],[block])};
+  expect(displayReport(report)).toContain('| All | adaptive | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | — |');
+  expect(()=>displayReport({...report,mode:'wire'})).toThrow();
+  expect(()=>displayReport({...report,state:'running'})).toThrow();
+  expect(()=>displayReport({...report,repeats:2,blocks:[block,block]})).toThrow();
+  expect(()=>displayReport({...report,blocks:[{...block,attempts:{control:ok}}]})).toThrow();
+  report.summary.attempted=3;
+  expect(()=>displayReport(report)).toThrow();
 });
