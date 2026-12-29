@@ -5,12 +5,27 @@ import {deliveryScore,displayOrder,displays,verifyDelivery,type Row} from '../be
 import {replayDelivery} from '../benchmark/ir/live/delivery.ts';
 import {driftPrompt,projects} from '../benchmark/ir/live/drift-projects.ts';
 import {collapseTerminal} from '../benchmark/ir/live/dispatch.ts';
+import {queueEvidence} from '../benchmark/ir/live/agent.ts';
 import {driftScore,sequence,verifyDrift,type DriftRow} from '../benchmark/ir/live/drift-score.ts';
 import type {Step} from '../benchmark/ir/live/scenarios.ts';
 
 const advance:Step={status:'passed',action:'advance'};
 const repair:Step={status:'failed',action:'diagnose'};
 const lookup:Step={status:'unknown',action:'lookup'};
+
+test('a queue result is bound to the first read and subsequent receipts cannot introduce another exit',()=>{
+  const receipt=(...rows:unknown[])=>rows.map(r=>JSON.stringify(r)).join('\r\n')+'\r\n';
+  const first={...lookup,observedExit:0};
+  expect(queueEvidence(receipt(first,advance),true,0)).toEqual({steps:[lookup,advance],observedExit:0,invalid:false});
+  expect(queueEvidence('',false).steps).toEqual([]);
+  expect(queueEvidence(receipt(lookup),false).invalid).toBe(false);
+  for(const lines of [receipt(first,{...advance,observedExit:0}),receipt(first,{...lookup,observedExit:7}),
+    receipt(advance,first),receipt(lookup,advance),receipt({...advance,extra:true}),receipt({...advance,action:'custom'}),
+    receipt({invalid:true}),receipt(null),'{"broken"']){
+    expect(queueEvidence(lines,true,0).invalid).toBe(true);
+  }
+  expect(queueEvidence(receipt({status:'running',action:'wait'}),false).invalid).toBe(true);
+});
 
 test('dispatch simulation collapses only identical consecutive terminal receipts on the same attempt',()=>{
   expect(collapseTerminal([advance,advance])).toEqual([advance]);
@@ -131,6 +146,7 @@ test('delivery replay rejects swapped workspaces, edited prompts, scores, tool r
     (r:Row[])=>r[0].trials.attributed.entries[0].output+='pass',
     (r:Row[])=>r[0].attempts.separate!.artifact.testExit=0,
     (r:Row[])=>r[0].attempts.attributed!.steps[0]=advance,
+    (r:Row[])=>Object.assign(r[0].attempts.separate!.steps[0],{observedExit:1}),
     (r:Row[])=>r.at(-1)!.attempts.attributed!.observedExit=7,
   ]){
     const copy=structuredClone(rows);
