@@ -1,11 +1,20 @@
 import {expect,test} from 'bun:test';
 import {frameBytes} from '../src/binary-frames.ts';
-import {encodeReuse,decodeReuse,reuseMatrix} from '../benchmark/ir/reuse.ts';
+import {compressionTrial,encodeReuse,decodeReuse,reuseMatrix} from '../benchmark/ir/reuse.ts';
 
 const a='💡 escaped "line" \\server\n'.repeat(20);
 const b='second output '.repeat(24);
 const bytes=Buffer.from(JSON.stringify([a,b,a,b,a]));
 const {packet}=encodeReuse(bytes,[a,b]);
+
+test('standard compressor controls decode both the original bundle and the reuse envelope',()=>{
+  const trials=compressionTrial(bytes,packet);
+  expect(new Set(trials.map(c=>c.name)).size).toBe(5);
+  for(const c of trials){
+    expect(c.standard.bytes).toBeGreaterThan(0);
+    expect(c.packet.bytes).toBeGreaterThan(0);
+  }
+});
 
 test('reused bytes refer only to earlier decoded output and hints cannot add private data',()=>{
   expect(encodeReuse(bytes,[a,b,a]).copies).toBe(3);

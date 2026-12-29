@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {gzipSync} from 'node:zlib';
+import {brotliCompressSync,brotliDecompressSync,constants as z,gzipSync,gunzipSync,zstdCompressSync,zstdDecompressSync} from 'node:zlib';
 import {parseArgs} from 'node:util';
 import {frameBytes} from '../../src/binary-frames.ts';
 import {fixture,content,item,event,tools} from './fixtures.ts';
@@ -80,7 +80,30 @@ function body(size:number,profile:Profile,index:number){
   return prefix+unit.repeat(Math.floor(n/width))+'x'.repeat(n%width);
 }
 
-export async function reuseMatrix(sizes:number[]){
+// Compare with standard compression over exactly the same bytes. Measure
+// before choosing the envelope. A large compressor window may already span
+// the distance between Native and View without an application-level codec.
+export function compressionTrial(standard:Buffer,packet:Buffer){
+  const methods=[
+    {name:'gzip-6',encode:(b:Buffer)=>gzipSync(b,{level:6}),decode:gunzipSync},
+    {name:'brotli-4-w24',encode:(b:Buffer)=>brotliCompressSync(b,{params:{
+      [z.BROTLI_PARAM_QUALITY]:4,[z.BROTLI_PARAM_LGWIN]:24}}),decode:brotliDecompressSync},
+    {name:'zstd-3',encode:(b:Buffer)=>zstdCompressSync(b,{params:{[z.ZSTD_c_compressionLevel]:3}}),decode:zstdDecompressSync},
+    ...[3,9].map(level=>({name:'zstd-'+level+'-w24',encode:(b:Buffer)=>zstdCompressSync(b,{params:{
+      [z.ZSTD_c_windowLog]:24,[z.ZSTD_c_compressionLevel]:level}}),decode:zstdDecompressSync})),
+  ];
+  return methods.map(method=>{
+    function measure(input:Buffer){
+      const before=performance.now(),compressed=method.encode(input),middle=performance.now();
+      const restored=method.decode(compressed),end=performance.now();
+      if(!restored.equals(input))throw new Error('Lossy compression control');
+      return {bytes:compressed.length,encodeMs:middle-before,decodeMs:end-middle};
+    }
+    return {name:method.name,standard:measure(standard),packet:measure(packet)};
+  });
+}
+
+export async function reuseMatrix(sizes:number[],codecs=false){
   if(!sizes.length||new Set(sizes).size!==sizes.length||sizes.some(n=>!Number.isInteger(n)||n<128||n>1048576))
     throw new Error('Invalid output size');
   return withProduct(current,async(root,api)=>{
@@ -129,7 +152,7 @@ export async function reuseMatrix(sizes:number[]){
         const gzip=gzipSync(original).length,packetGzip=gzipSync(packet).length;
         rows.push({size,profile,mode,inputExact,copies,reused,standard:original.length,packet:packet.length,
           gzip,packetGzip,chooseSmaller:Math.min(original.length,packet.length),chooseSmallerGzip:Math.min(gzip,packetGzip),
-          encodeMs:encoded-start,decodeMs:end-encoded});
+          encodeMs:encoded-start,decodeMs:end-encoded,...(codecs?{compression:compressionTrial(original,packet)}:{})});
       }
     }
     return rows;
@@ -138,16 +161,18 @@ export async function reuseMatrix(sizes:number[]){
 
 if(import.meta.main){
   try{
-    const {values:v}=parseArgs({options:{size:{type:'string',multiple:true},output:{type:'string'},help:{type:'boolean'}}});
-    if(v.help)console.log('bun --no-env-file benchmark/ir/reuse.ts [--size 128..1048576] [--output NEW.json]');
+    const {values:v}=parseArgs({options:{size:{type:'string',multiple:true},codecs:{type:'boolean'},output:{type:'string'},help:{type:'boolean'}}});
+    if(v.help)console.log('bun --no-env-file benchmark/ir/reuse.ts [--size 128..1048576] [--codecs] [--output NEW.json]');
     else{
       const hash=createHash('sha256');
       for(const file of ['reuse.ts','outputs.ts'])
         hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
       const report={format:'capsule-ir-reuse/v1',environment:provenance(current),evaluator:hash.digest('hex'),
-        rows:await reuseMatrix(v.size?.map(Number)??[128,16384,131072,1048576])};
+        rows:await reuseMatrix(v.size?.map(Number)??[128,16384,131072,1048576],v.codecs)};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
-      console.log(JSON.stringify(report.rows.filter(r=>r.mode==='archive')));
+      console.log(JSON.stringify(report.rows.filter(r=>r.mode==='archive').map(({compression,...r})=>({
+        ...r,...(compression?{minStandard:Math.min(...compression.map(c=>c.standard.bytes)),
+          minPacket:Math.min(...compression.map(c=>c.packet.bytes))}:{})}))));
     }
   }catch(e){console.error(e);process.exitCode=2;}
 }
