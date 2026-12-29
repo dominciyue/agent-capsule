@@ -213,7 +213,10 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   const env=sourceHeader.agentGoEnvironment;
   if(options.content?.paths==='keep'&&env&&typeof env==='object'&&!Array.isArray(env))
     header.agentGoEnvironment=fields(env,['version','home','workspaceAlias']);
-  const nativeExit=!depth&&image.harness==='codex'?codexExitIndex(db,jsonLines(nativeBytes(store,image))):undefined;
+  // Selecting turns rebuilds Codex messages from native rows. Join typed
+  // outcomes before reducing calls to their error bit and omitted body.
+  // Text-only projections drop results entirely and need no extra pass.
+  const nativeExit=depth!=='text'&&image.harness==='codex'?codexExitIndex(db,jsonLines(nativeBytes(store,image))):undefined;
   const input=sourceMessages(store,image,db,options.leaf);
   const automatic=automaticTextShare(options)?answeredText(input,db):undefined;
   const selectedTurns:number[]=[],messages:string[]=[];
