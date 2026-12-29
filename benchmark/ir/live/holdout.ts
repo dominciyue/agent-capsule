@@ -59,7 +59,7 @@ export function restoreCheckpoint(f:Fixture,s:Checkpoint,target:Target,processDi
   const restored=f.receive(id,target,{processDisplay});
   id=restored.recapture();
   verify(target);
-  return {recovery:restored.recovery,stages};
+  return {recovery:restored.recovery,stages,recaptured:id};
 }
 
 export function inspectCheckpoint(s:Checkpoint,restored:Pick<ReturnType<typeof restoreCheckpoint>,'stages'>,entries:{command:string;output:string}[]){

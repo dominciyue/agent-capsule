@@ -3,6 +3,7 @@ import {attribution,challenges,diagnostics,journeys,journeyGrade,journeyPrompt,t
 import {holdout} from '../benchmark/ir/live/holdout.ts';
 import {actions,type Step} from '../benchmark/ir/live/scenarios.ts';
 import {replayTransfer,schedule,transferScore,variants,type Input} from '../benchmark/ir/live/transfer-score.ts';
+import {reviewJourneys} from '../benchmark/ir/live/journey-review.ts';
 
 const done:Step={status:'passed',action:'advance'};
 const failed:Step={status:'failed',action:'diagnose'};
@@ -92,6 +93,15 @@ test('matched journeys reuse identical evidence, balance order and reject edited
   const summary=transferScore('journey',rows,plan);
   const report={format:'capsule-ir-transfer/v1',profile:'journey' as const,mode:'live',state:'complete',gaps:[],rows,plan,summary};
   expect(replayTransfer(report).all.attributed).toMatchObject({strict:8,neededReply:6,receivedReply:6});
+  const a={...report,model:'first',started:'2026-01-01T00:00:00Z',effort:'low',agent:'fixture',evaluator:'fixture',
+    clients:{pi:'fixture'},environment:{revision:'rev',dirty:false,sources:'a',workers:'b',pins:'c',suite:'d',platform:'test',arch:'test',bun:'test'}};
+  const b={...a,model:'second'};
+  expect(reviewJourneys([a,b]).variants.attributed).toMatchObject({
+    n:16,consistent:8,strict:16,needsReply:12,followedThrough:12,oppositeOutcomes:{pairs:4,bothCorrect:4}});
+  expect(()=>reviewJourneys([a,a])).toThrow();
+  expect(()=>reviewJourneys([a,{...b,evaluator:'different'}])).toThrow();
+  expect(()=>reviewJourneys([a,{...b,effort:'other'}])).toThrow();
+  expect(()=>reviewJourneys([a,{...b,environment:{...b.environment,pins:'other'}}])).toThrow();
   expect(()=>replayTransfer({...report,gaps:['dropped']})).toThrow();
   expect(()=>replayTransfer({...report,plan:plan.slice(1)})).toThrow();
   plan[0].attempts.adaptive!.observedExit=0;

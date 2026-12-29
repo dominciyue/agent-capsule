@@ -10,17 +10,20 @@ import {attribution,challenges,journeys} from './challenges.ts';
 import {decide} from './agent.ts';
 import {variants,replayTransfer,schedule,transferScore,type Input} from './transfer-score.ts';
 import {countTokens} from './token-count.ts';
+import {reviewJourneys} from './journey-review.ts';
 
 async function main(){
   const {values:v}=parseArgs({options:{mode:{type:'string',default:'wire'},profile:{type:'string'},
-    target:{type:'string'},output:{type:'string'},model:{type:'string'},report:{type:'string'},
+    target:{type:'string'},output:{type:'string'},model:{type:'string'},report:{type:'string',multiple:true},
     concurrency:{type:'string',default:'1'},tokens:{type:'boolean'},help:{type:'boolean'}}});
   if(v.help){
     console.log('bun run benchmark:ir:transfer --profile attribution|journey --output NEW.json [--tokens] [--mode live --model ID] [--target pi|claude] [--concurrency 1..3]');
-    console.log('bun run benchmark:ir:transfer --report COMPLETED.json');return;
+    console.log('bun run benchmark:ir:transfer --report COMPLETED.json [--report OTHER_JOURNEY.json ...]');return;
   }
-  if(v.report){
-    const summary=replayTransfer(JSON.parse(readFileSync(v.report,'utf8')));
+  if(v.report?.length){
+    const reports=v.report.map(file=>JSON.parse(readFileSync(file,'utf8')));
+    if(reports.length>1){console.log(JSON.stringify(reviewJourneys(reports),null,2));return;}
+    const summary=replayTransfer(reports[0]);
     console.log(JSON.stringify(summary,null,2));
     if(summary.issues)process.exitCode=1;
     return;

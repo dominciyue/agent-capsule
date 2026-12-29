@@ -2,9 +2,10 @@ import {expect,test} from 'bun:test';
 import {current} from '../benchmark/ir/product.ts';
 import {exercise,selection,withProduct} from '../benchmark/ir/run.ts';
 import {fixture,outcome,outcomes,parallel,targets,tools} from '../benchmark/ir/fixtures.ts';
-import {processDisplays} from '../src/process-status.ts';
+import {supportedDisplays} from '../src/process-status.ts';
 import {holdout,inspectCheckpoint,restoreCheckpoint} from '../benchmark/ir/live/holdout.ts';
 import {join} from 'node:path';
+import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {summary} from '../benchmark/ir/score.ts';
@@ -45,12 +46,38 @@ test('IR runner restores the previous home when a checkout cannot be loaded',asy
   expect([process.env.HOME,process.env.CODEX_HOME,process.env.CAPSULE_HOME]).toEqual(before);
 });
 
+test('the queue discloses its private completion only on an initial query or wait',async()=>{
+  await withProduct(current,async root=>{
+    function run(name:string,code:number,first:string){
+      const file=join(root,name);
+      writeFileSync(file+'.result',String(code));
+      const requests=[{method:'initialize',params:{protocolVersion:'2025-06-18'}},{method:'tools/list'},
+        ...[first,'lookup'].map(action=>({method:'tools/call',params:{name:'job_step',arguments:{status:'unknown',action}}}))];
+      const input=requests.map((r,i)=>JSON.stringify({jsonrpc:'2.0',id:i,...r})).join('\n')+'\n';
+      const p=Bun.spawnSync([process.execPath,'--no-env-file',join(current,'benchmark/ir/live/workflow.mjs'),file,'journey'],
+        {stdin:Buffer.from(input),cwd:root,timeout:8000});
+      expect(p.exitCode).toBe(0);
+      const lines=(s:string)=>s.trim().split(/\r?\n/).map(l=>JSON.parse(l));
+      return {responses:lines(p.stdout.toString()),steps:lines(readFileSync(file,'utf8'))};
+    }
+    const zero=run('zero',0,'lookup'),nonzero=run('nonzero',21,'wait'),early=run('early',21,'advance');
+    expect(zero.responses.slice(0,2)).toEqual(nonzero.responses.slice(0,2));
+    expect(zero.responses[2].result.content[0].text).toContain('code 0.');
+    expect(nonzero.responses[2].result.content[0].text).toContain('code 21.');
+    expect(early.responses[2].result.content[0].text).not.toContain('code 21.');
+    expect(zero.steps[0].observedExit).toBe(0);
+    expect(nonzero.steps[0].observedExit).toBe(21);
+    expect(early.steps[0].observedExit).toBeUndefined();
+    for(const sample of [zero,nonzero,early])expect(sample.steps[1].observedExit).toBeUndefined();
+  });
+},30_000);
+
 test('held-out histories keep ordered outputs and exact process states on every migration',async()=>{
   await withProduct(current,async(root,api)=>{
-    for(const s of holdout)for(const target of targets)for(const mode of [undefined,...processDisplays]){
+    for(const s of holdout)for(const target of targets)for(const mode of [undefined,...supportedDisplays]){
       const f=fixture(join(root,s.id,target,mode??'default'),api);
       const restored=restoreCheckpoint(f,s,target,mode);
-      const rows=f.view(f.capture(target,restored.recovery.workspace,restored.recovery.session));
+      const rows=f.view(restored.recaptured);
       const commands=rows.filter(m=>m.role==='assistant').flatMap(m=>Array.isArray(m.content)?
         (m.content as RecordValue[]).filter(b=>b.type==='toolCall').map(b=>String((b.arguments as RecordValue).command)):[]);
       const entries=rows.filter(m=>m.role==='toolResult').map((m,i)=>({command:commands[i],output:outcome(m).text}));
@@ -69,7 +96,7 @@ test('experimental displays preserve both child outcomes across save, load and a
     for(const target of targets){
       const control=outcomes(target,f.receive(source,target).rows);
       expect(control.map(b=>b.text)).toEqual(['build log','test log']);
-      for(const processDisplay of processDisplays){
+      for(const processDisplay of supportedDisplays){
         const received=f.receive(source,target,{processDisplay});
         const shown=outcomes(target,received.rows);
         expect(shown.map(b=>b.error)).toEqual([false,true]);
@@ -77,6 +104,9 @@ test('experimental displays preserve both child outcomes across save, load and a
         if(processDisplay==='separate'){
           expect(labels.map(s=>JSON.parse(s))).toEqual([0,3].map((exitCode,i)=>({
             historicalOutput:[control[i].text],recordedProcess:{state:'exited',exitCode}})));
+        }else if(processDisplay==='attributed'){
+          expect(labels[0]).toEndWith('Process succeeded with exit code 0.');
+          expect(labels[1]).toEndWith('Process failed with exit code 3.');
         }else{
           expect(labels[0]).toContain('[Process exit code 0]');
           if(target==='claude' && processDisplay==='adaptive')expect(labels[1]).toBe('test log');
