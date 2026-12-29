@@ -9,6 +9,7 @@ import {current,provenance} from '../product.ts';
 import {withProduct} from '../run.ts';
 import {task,handoff,followup} from './scenarios.ts';
 import {resumeMessages,type WireMessages} from './probe.ts';
+import {readWire} from './wire.ts';
 import {fingerprint,version} from './run.ts';
 
 const modes=['attributed','separate','folded'] as const;
@@ -22,13 +23,28 @@ export function pressureSignal(messages:WireMessages,body:string,mode:Mode,exit?
   const payload=JSON.stringify(messages);
   const has=(value:string)=>payload.includes(JSON.stringify(value).slice(1,-1));
   const head=body.slice(0,24),tail=body.slice(-24);
-  const before=payload.split(head)[0];
+  // Normal continuations have a structured call/result pair. Pi serializes
+  // the older tool interaction as a single user text for summarization.
+  // Bind the check to that synthetic command in either representation.
+  let result='';
+  if(has(task)&&has(handoff)&&has(followup)){
+    const entries=readWire(messages,'large');
+    if(entries.length!==1||entries[0].command!=='check-fixture')throw new Error('Unexpected pressure history');
+    result=entries[0].output;
+  }else if(has(task)&&!has(followup)){
+    const marker='[Assistant tool calls]: bash(command="check-fixture")\n\n[Tool result]: ';
+    const texts=messages.flatMap(m=>m.role!=='user'?[]:typeof m.content==='string'?[m.content]:
+      (m.content??[]).flatMap(block=>block.type==='text'&&block.text?[block.text]:[]));
+    const matches=texts.filter(t=>t.includes(marker));
+    if(matches.length!==1||matches[0].split(marker).length!==2)throw new Error('Unrecognized summary input');
+    result=matches[0].slice(matches[0].indexOf(marker)+marker.length);
+  }
   const prefix=exit===undefined?'[Process exit unknown]':'[Process exit code '+exit+']';
   const fact=exit===undefined?'No final exit was recorded. Process status is unknown.':
     'Process '+(exit===0?'succeeded':'failed')+' with exit code '+exit+'.';
-  const exact=mode==='attributed'?has('[Capsule process record] '+fact):
-    mode==='separate'?before.includes(prefix):
-    has(exit===undefined?'"processStatus":{"state":"unknown","source":"not-recorded"}':
+  const exact=mode==='attributed'?result.includes(tail+'\n[Quoted tool output ends]\n[Capsule process record] '+fact):
+    mode==='separate'?result.startsWith(prefix+'\n')&&result.includes(head):
+    result.includes('[Capsule folded ')&&result.includes(exit===undefined?'"processStatus":{"state":"unknown","source":"not-recorded"}':
       '"processStatus":{"state":"exited","exitCode":'+exit+',"source":"codex-exec-command-end"}');
   return {task:has(task),followup:has(followup),handoff:has(handoff),head:has(head),tail:has(tail),
     complete:has(body),exact,summaryReply:has('Captured.'),bytes:Buffer.byteLength(payload)};
