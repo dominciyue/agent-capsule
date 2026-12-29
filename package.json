@@ -93,6 +93,7 @@
     "benchmark:ir:transfer": "bun --no-env-file benchmark/ir/live/transfer.ts",
     "benchmark:ir:bridge": "bun --no-env-file benchmark/ir/live/bridge.ts",
     "benchmark:ir:delivery": "bun --no-env-file benchmark/ir/live/delivery.ts",
+    "benchmark:ir:workspace": "bun --no-env-file benchmark/ir/workspace.ts",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",
     "preinstall": "node scripts/check-platform.cjs",

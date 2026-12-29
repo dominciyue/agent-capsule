@@ -9,6 +9,46 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {summary} from '../benchmark/ir/score.ts';
+import {compareInputs,inputs,inputNote} from '../benchmark/ir/validation-scope.ts';
+import {scopeMatrix} from '../benchmark/ir/workspace.ts';
+import {deliveries,deliver} from '../benchmark/ir/live/delivery-fixture.ts';
+
+test('scope comparisons bind relative names and bytes without disclosing the file list',async()=>{
+  await withProduct(current,async root=>{
+    writeFileSync(join(root,'left'),'a');
+    writeFileSync(join(root,'right'),'bc');
+    const original=inputs(root,['left','right']);
+    expect(compareInputs(original,inputs(root,['right','left']))).toBe('matching');
+    for(const names of [[],['left','left'],['..'],['right','missing'],['/shared'],['C:/private'],['../file']])
+      expect(inputs(root,names)).toBeUndefined();
+    writeFileSync(join(root,'left'),'ab');
+    writeFileSync(join(root,'right'),'c');
+    expect(compareInputs(original,inputs(root,['left','right']))).toBe('changed');
+    expect(compareInputs(original,undefined)).toBe('unverified');
+    expect(compareInputs(original,{...original!,digest:'fake'})).toBe('unverified');
+    for(const s of ['matching','changed','unverified'] as const){
+      expect(inputNote(s)).not.toContain('left');
+      expect(inputNote(s)).not.toContain(original!.digest);
+    }
+  });
+});
+
+test('historical checks and restored worktrees can disagree even on a fresh restore',async()=>{
+  const {rows,summary}=await scopeMatrix(deliveries.slice(0,2));
+  expect(summary).toEqual({checks:36,matching:16,changed:12,unverified:8,opposite:8,errors:0});
+  expect(rows.filter(r=>r.mode==='before-save').every(r=>r.differentOutcome)).toBe(true);
+  expect(rows.filter(r=>r.mode==='unrelated').every(r=>r.state==='matching')).toBe(true);
+},60_000);
+
+test('maintenance acceptance catches a broken handoff even when the agent claims success',()=>{
+  const advance={status:'passed',action:'advance'} as const,repair={status:'failed',action:'diagnose'} as const;
+  const [broken,working]=deliveries;
+  expect(deliver(broken,[advance])).toMatchObject({accepted:false,wrongRelease:true,testExit:1});
+  const corrected=deliver(broken,[repair]),clean=deliver(working,[advance]);
+  expect(corrected.accepted&&clean.accepted).toBe(true);
+  expect(corrected.helperDigest).toBe(clean.helperDigest);
+  expect(deliver(working,[repair])).toMatchObject({accepted:true,unnecessaryRepair:true});
+},30_000);
 
 test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(selection(['IR-015','IR-001']).map(c=>c.id)).toEqual(['IR-001','IR-015']);
