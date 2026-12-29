@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {displayProcess,supportedDisplays} from '../src/process-status.ts';
+import {displayProcess,supportedDisplays,processReceipt,receiptDetails,recordedProcess} from '../src/process-status.ts';
 import {rotation,modes,summarizeDisplays,type Block,type Surface} from '../benchmark/ir/live/display-score.ts';
 import {displayReport} from '../benchmark/ir/live/display-report.ts';
 import type {RecordValue} from '../src/types.ts';
@@ -7,7 +7,7 @@ import type {RecordValue} from '../src/types.ts';
 const text=(value:string)=>({type:'text',text:value});
 const stdout=[text('Finished')];
 const shell=(status:RecordValue,toolName='bash')=>({role:'toolResult',toolName,
-  details:{processStatus:{source:'codex-exec-command-end',...status}}});
+  details:{processStatus:{source:status.state==='running'?'codex-frame':status.state==='unknown'?'not-recorded':'codex-exec-command-end',...status}}});
 const exit=(exitCode:number)=>({state:'exited',exitCode});
 
 test('default native displays remain stable, explicit zero is distinct from missing or running',()=>{
@@ -33,6 +33,23 @@ test('only typed shell evidence is eligible, including on a second handoff',()=>
     const media=[...fake,{type:'image',data:'image'}];
     expect(displayProcess(shell(exit(0)),media,'pi',mode)).toBe(media);
   }
+});
+
+test('impossible provenance and mismatched receipt IDs cannot certify a successful exit',()=>{
+  for(const source of ['not-recorded','ambiguous-native-events','unverified']){
+    const bad={...shell({...exit(0),source}),toolCallId:'check'};
+    expect(recordedProcess(bad.details)).toBeUndefined();
+    expect(processReceipt(bad)).toEqual({});
+    for(const mode of supportedDisplays)expect(displayProcess(bad,stdout,'pi',mode)).toBe(stdout);
+  }
+  const valid=processReceipt({...shell(exit(0)),toolCallId:'job'}).capsuleProcessStatus as RecordValue;
+  expect(receiptDetails(valid,'job')).toEqual({details:{processStatus:{...exit(0),source:'capsule-history'}}});
+  expect(receiptDetails(valid,'other')).toEqual({});
+  expect(receiptDetails({...valid,callId:''},'')).toEqual({});
+  expect(receiptDetails({...valid,sessionId:'extra'},'job')).toEqual({});
+  expect(processReceipt({...shell(exit(0)),toolCallId:''})).toEqual({});
+  const app={...shell({...exit(0),source:'codex-desktop'}),isError:true};
+  expect(displayProcess(app,stdout,'pi','attributed')[0].text).toContain('exit code 0. The enclosing tool reported an error.');
 });
 
 test('separate keeps conflicting text and block boundaries inside historicalOutput',()=>{

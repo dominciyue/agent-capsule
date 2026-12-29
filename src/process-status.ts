@@ -1,7 +1,16 @@
 import type {RecordValue} from './types.ts';
 
 const object=(v:unknown):v is RecordValue=>!!v && typeof v==='object' && !Array.isArray(v);
-const sources=new Set(['codex-exec-command-end','codex-frame','codex-desktop','not-recorded','ambiguous-native-events','capsule-history']);
+// Each decoder can produce only a subset of the process states. In
+// particular, missing or conflicting evidence cannot certify a zero.
+const statesBySource=new Map<string,readonly string[]>([
+  ['codex-exec-command-end',['exited']],
+  ['codex-frame',['exited','running']],
+  ['codex-desktop',['exited','unknown']],
+  ['not-recorded',['unknown']],
+  ['ambiguous-native-events',['unknown']],
+  ['capsule-history',['exited','unknown','running']],
+]);
 
 // Copy only the process facts that can be represented without host-specific
 // handles or arbitrary tool metadata. Never infer a code from an error flag.
@@ -15,9 +24,9 @@ function facts(value:RecordValue):ProcessFacts|undefined{
 
 export function recordedProcess(details:unknown):(ProcessFacts & {source:string})|undefined{
   const status=object(details)?details.processStatus:undefined;
-  if(!object(status) || typeof status.source!=='string' || !sources.has(status.source))return;
+  if(!object(status) || typeof status.source!=='string')return;
   const outcome=facts(status);
-  if(outcome)return {...outcome,source:status.source};
+  if(outcome&&statesBySource.get(status.source)?.includes(outcome.state))return {...outcome,source:status.source};
 }
 
 export const processDisplays=['brief','separate','adaptive'] as const;
@@ -48,7 +57,9 @@ export function displayProcess(message:RecordValue,content:RecordValue[],target:
     const fact=status.state==='exited'?'Process '+(status.exitCode===0?'succeeded':'failed')+' with exit code '+status.exitCode+'.':
       status.state==='running'?'Process still running. No final exit yet.':
       'No final exit was recorded. Process status is unknown.';
-    const begin='[Quoted tool output begins]\n',end='\n[Quoted tool output ends]\n[Capsule process record] '+fact;
+    const toolError=message.isError===true&&(status.state!=='exited'||status.exitCode===0);
+    const begin='[Quoted tool output begins]\n',end='\n[Quoted tool output ends]\n[Capsule process record] '+fact+
+      (toolError?' The enclosing tool reported an error.':'');
     if(content.length===1&&Object.keys(content[0]).every(k=>k==='type'||k==='text'))
       return [text(begin+content[0].text+end)];
     return [text(begin),...content,text(end)];
@@ -73,13 +84,13 @@ export function displayProcess(message:RecordValue,content:RecordValue[],target:
 // A receiver may discard it. Do not simulate a native process completion.
 export function processReceipt(message:RecordValue):RecordValue {
   const status=recordedProcess(message.details);
-  if(!status || typeof message.toolCallId!=='string')return {};
+  if(!status || typeof message.toolCallId!=='string'||!message.toolCallId)return {};
   const {source,...outcome}=status;
   return {capsuleProcessStatus:{version:1,callId:message.toolCallId,...outcome}};
 }
 
 export function receiptDetails(value:unknown,id:string):RecordValue{
-  if(!object(value) || value.version!==1 || value.callId!==id ||
+  if(!id || !object(value) || value.version!==1 || value.callId!==id ||
     Object.keys(value).some(k=>!['version','callId','state','exitCode'].includes(k)))return {};
   const status=facts(value);
   if(!status)return {};
