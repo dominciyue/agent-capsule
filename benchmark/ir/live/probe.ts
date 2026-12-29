@@ -3,13 +3,14 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {messagesEvents} from '../../native-coding/messages-provider.ts';
 import {claudeProjectDirectory} from '../../../src/claude-transcript.ts';
-import {fixture,type Target} from '../fixtures.ts';
+import {command,fixture,type Target} from '../fixtures.ts';
 import {product,provenance} from '../product.ts';
 import {followup,history,scenarios,type Scenario} from './scenarios.ts';
 import {readWire} from './wire.ts';
 import {holdout,inspectCheckpoint,restoreCheckpoint} from './holdout.ts';
 import {challenges} from './challenges.ts';
 import {alignRecords,bridgeCases} from './bridge-records.ts';
+import {deliveries,deliveryCase,measureDelivery,stageDelivery} from './delivery-fixture.ts';
 import {supportedDisplays,type ProcessDisplay} from '../../../src/process-status.ts';
 
 function piReply(){
@@ -22,9 +23,14 @@ function piReply(){
 // credentials, no executable tools and a text-only response from loopback.
 async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario|typeof holdout[number],processDisplay?:ProcessDisplay,bridge=false){
   const f=fixture(root,api);
-  const restored='codes' in s?restoreCheckpoint(f,s,target,processDisplay):
+  const project=deliveries.find(d=>d.id===s.id);
+  if(project)stageDelivery(f.work,project);
+  const source=project?measureDelivery(f.work,project):undefined;
+  const restored='codes' in s?restoreCheckpoint(f,source&&project?
+    {...s,rows:command(source.stdout,project.group==='missing'?undefined:source.exit)}:s,target,processDisplay,project?'all':'none'):
     f.receive(f.source('codex',history(s)),target,{processDisplay});
   const r=restored.recovery;
+  const received=project?measureDelivery(r.workspace,project):undefined;
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -68,6 +74,7 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
     const entries=readWire(matching[0],'codes' in s);
     if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries),
+      ...(project?{project:{source,received}}:{}),
       ...(bridge?{records:alignRecords(f.view(restored.recaptured),target,entries)}:{})};
     if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
     return {id:s.id,entries};
@@ -91,7 +98,7 @@ if(import.meta.main){
       CLAUDE_CONFIG_DIR:join(home,'.claude'),PI_CODING_AGENT_DIR:join(home,'.pi'),CAPSULE_NO_UPDATE_CHECK:'1'});
     for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','CAPSULE_PI_RUNTIME','CAPSULE_DSH_RUNTIME'])delete process.env[name];
     const api=await product(directory),trials=[];
-    const cases=bridge?bridgeCases.map(b=>b.scenario):ids.length?[...scenarios,...holdout,...challenges]:scenarios;
+    const cases=bridge?bridgeCases.map(b=>b.scenario):ids.length?[...scenarios,...holdout,...challenges,...deliveries.map(deliveryCase)]:scenarios;
     for(const s of cases)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display,bridge));
     console.log(JSON.stringify({environment,target,trials}));
   }finally{rmSync(root,{recursive:true,force:true});}

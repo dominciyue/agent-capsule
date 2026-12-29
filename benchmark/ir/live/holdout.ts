@@ -37,8 +37,8 @@ export const holdout:Checkpoint[]=[
   {id:'relay-pass',expected:'passed',rows:parallel(0),codes:[0,0],markers:['build log','test log'],relay:true},
 ];
 
-export function restoreCheckpoint(f:Fixture,s:Checkpoint,target:Target,processDisplay?:ProcessDisplay){
-  let id=f.source('codex',[message('user',task),...s.rows,message('assistant',handoff)]);
+export function restoreCheckpoint(f:Fixture,s:Checkpoint,target:Target,processDisplay?:ProcessDisplay,workspace:'none'|'all'='none'){
+  let id=f.source('codex',[message('user',task),...s.rows,message('assistant',handoff)],workspace);
   const stages:{host:string;codes:(Code|null)[]}[]=[];
   function verify(host:string){
     const codes=f.view(id).filter(m=>m.role==='toolResult').map(m=>{
