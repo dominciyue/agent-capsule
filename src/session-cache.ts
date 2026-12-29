@@ -41,8 +41,12 @@ export class SessionCheckpoint {
   readonly file: string;
   private readonly key: string;
   private readonly source: string;
+  private readonly proofLimit: number;
   constructor(private store: Store, options: SaveOptions, private stamp: SourceStamp) {
     this.source = options.session;
+    // Keep large recent logs on the full projection path. Pi and Codex
+    // checkpoints can afford a larger bounded read than a second projection.
+    this.proofLimit = (options.harness==='pi'||options.harness==='codex'?16:4)*1024**2;
     this.file = join(store.root,'.session-checkpoints',hash(options.ref!) + '.json');
     this.key = hash(JSON.stringify([readerFingerprint(options.harness),process.versions.bun ?? process.versions.node,
       resolve(options.session),resolve(options.workspace),options.harness,options.leaf ?? null,
@@ -54,7 +58,7 @@ export class SessionCheckpoint {
   racyDigest(observedMs: number): string | undefined {
     const floor = BigInt(observedMs - 1000) * 1_000_000n;
     if (BigInt(this.stamp.mtimeNs) < floor && BigInt(this.stamp.ctimeNs) < floor) return;
-    const limit = 4 * 1024 ** 2;
+    const limit = this.proofLimit;
     if (BigInt(this.stamp.size) > BigInt(limit)) return;
     const digest = createHash('sha256');
     let read = 0;

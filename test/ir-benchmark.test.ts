@@ -10,6 +10,7 @@ import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
 import {branches} from '../benchmark/ir/branches.ts';
+import {boundary} from '../benchmark/ir/checkpoints.ts';
 import {decodeManifest,encodeManifest} from '../benchmark/ir/manifest-delta.ts';
 import {pack,unpack,transportMatrix} from '../benchmark/ir/transport.ts';
 import {summary} from '../benchmark/ir/score.ts';
@@ -59,6 +60,16 @@ test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(()=>selection(['IR-000'])).toThrow();
   expect(()=>selection(['IR-001','IR-001'])).toThrow();
 });
+
+test('recent logs past 4 MiB reuse an unchanged capture without admitting same-size edits',async()=>{
+  await withProduct(current,async(root,api)=>{
+    for(const host of ['pi','codex'] as const){
+      const result=boundary(fixture(join(root,host),api),host,4*1024*1024+1);
+      expect(result.cache).toBe('hit');
+      expect(result.readable).toBe(true);
+    }
+  });
+},60_000);
 
 test('sharing either edited Pi branch excludes deleted and unselected messages through three receivers',async()=>{
   const result=await branches();
