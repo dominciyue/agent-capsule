@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {targets} from '../benchmark/ir/fixtures.ts';
-import {deliveries,deliveryCase,helperId,planDelivery,workspaceId} from '../benchmark/ir/live/delivery-fixture.ts';
+import {deliveries,deliveryCase,expectedInputs,helperId,planDelivery,workspaceId} from '../benchmark/ir/live/delivery-fixture.ts';
 import {deliveryScore,displayOrder,displays,verifyDelivery,type Row} from '../benchmark/ir/live/delivery-score.ts';
 import {replayDelivery} from '../benchmark/ir/live/delivery.ts';
 import {driftPrompt,projects} from '../benchmark/ir/live/drift-projects.ts';
@@ -79,7 +79,7 @@ test('drift compares identical history, scores the receiving code and requires e
     const get=(id:string)=>baseline.find(r=>r.target===target&&r.id===id)!;
     const source=get(p.source.id),dest=get(p.target.id);
     const checked=source.trials.attributed.project!.source,receiver=dest.trials.attributed.project!.received;
-    const bound={version:1 as const,digest:checked.digest,files:3},current={...bound,digest:receiver.digest};
+    const bound=expectedInputs(p.source),current=expectedInputs(p.target);
     const changed=p.target!==p.source,state=changed?'changed' as const:'matching' as const;
     const drift={bound,saved:p.transition==='before-save'?current:bound,current,state,checked,receiver};
     const trial={...source.trials.attributed,id:p.scenario.id,drift};
@@ -105,6 +105,12 @@ test('drift compares identical history, scores the receiving code and requires e
     (r:DriftRow[])=>r[3].trial.drift!.saved=r[3].trial.drift!.bound,
     (r:DriftRow[])=>r[1].trial.drift!.receiver.exit=0,
     (r:DriftRow[])=>r[2].attempts.compared!.observedExit=9,
+    (r:DriftRow[])=>{
+      for(const row of r){
+        const x=row.trial.drift!;
+        for(const stamp of [x.bound,x.saved,x.current])if(stamp.digest===expectedInputs(projects[0].source).digest)stamp.digest='b'.repeat(64);
+      }
+    },
   ]){
     const copy=structuredClone(rows);
     edit(copy);

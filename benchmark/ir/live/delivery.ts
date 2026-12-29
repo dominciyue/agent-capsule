@@ -19,6 +19,11 @@ export function replayDelivery(r:{format:string;mode:string;state:string;rows:Ro
   verifyDelivery(r.rows,true,!!r.tokenizer);
   const summary=deliveryScore(r.rows);
   if(!equal(summary,r.summary))throw new Error('Inconsistent delivery summary');
+  if(retest&&r.tokenizer){
+    const fresh=countStrings(r.rows.flatMap(row=>displays.map(m=>JSON.stringify(row.trials[m].entries))));
+    if(!equal(fresh.tokenizer,r.tokenizer)||!equal(fresh.counts,r.rows.flatMap(row=>displays.map(m=>row.tokens![m]))))
+      throw new Error('Delivery evidence token replay mismatch');
+  }
   if(retest)for(const row of r.rows){
     const d=deliveries.find(x=>x.id===row.id)!;
     for(const m of displays){

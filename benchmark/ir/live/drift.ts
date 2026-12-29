@@ -24,6 +24,11 @@ export function reviewDrift(r:Trial,retest:boolean){
   verifyDrift(r.rows,true,!!r.tokenizer);
   const summary=driftScore(r.rows);
   if(!equal(summary,r.summary))throw new Error('Drift summary mismatch');
+  if(retest&&r.tokenizer){
+    const fresh=countStrings(r.rows.flatMap(row=>[driftPrompt(row.trial.entries),driftPrompt(row.trial.entries,row.trial.drift!.state)]));
+    if(!equal(fresh.tokenizer,r.tokenizer)||r.rows.some((row,i)=>row.addedTokens!==fresh.counts[2*i+1]-fresh.counts[2*i]))
+      throw new Error('Drift prompt token replay mismatch');
+  }
   if(retest)for(const row of r.rows)for(const m of arms){
     const p=projects.find(p=>p.scenario.id===row.trial.id)!,a=row.attempts[m]!;
     if(!equal(deliver(p.target,a.steps),a.artifact))throw new Error('Acceptance replay mismatch');

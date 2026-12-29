@@ -2,7 +2,7 @@ import {isDeepStrictEqual as equal} from 'node:util';
 import {targets,type Target} from '../fixtures.ts';
 import {compareInputs} from '../validation-scope.ts';
 import {projects,transitions,type Project} from './drift-projects.ts';
-import {workspaceId,type Delivery} from './delivery-fixture.ts';
+import {expectedInputs,workspaceId,type Delivery} from './delivery-fixture.ts';
 import {validateHistory,verifyArtifact,type Submission} from './delivery-score.ts';
 import {journeyGrade} from './challenges.ts';
 import {validAttempt} from './receipts.ts';
@@ -20,7 +20,7 @@ const measured=(d:Delivery)=>({digest:workspaceId(d),exit:d.exit,stdout:d.log});
 export function verifyDrift(rows:DriftRow[],live:boolean,tokens:boolean){
   if(!equal(rows.map(r=>[r.target,r.trial.id]),targets.flatMap(t=>projects.map(p=>[t,p.scenario.id]))))
     throw new Error('Incomplete drift matrix');
-  const manifests=new Map<string,string>(),histories=new Map<string,Trial['entries']>();
+  const histories=new Map<string,Trial['entries']>();
   for(const r of rows){
     const p=project(r),x=r.trial.drift;
     const same=p.source===p.target;
@@ -30,12 +30,8 @@ export function verifyDrift(rows:DriftRow[],live:boolean,tokens:boolean){
     validateHistory(p.source,r.trial,r.target,'attributed');
     if(!x||!equal(x.checked,measured(p.source))||!equal(x.receiver,measured(p.target))||
       !equal(x.saved,p.transition==='before-save'?x.current:x.bound)||x.state!==(same?'matching':'changed')||
-      compareInputs(x.bound,x.current)!==x.state||x.bound.files!==3||x.current.files!==3)
+      compareInputs(x.bound,x.current)!==x.state||!equal(x.bound,expectedInputs(p.source))||!equal(x.current,expectedInputs(p.target)))
       throw new Error('Unverified validation scope');
-    for(const [id,stamp] of [[p.source.id,x.bound],[p.target.id,x.current]] as const){
-      if(manifests.has(id)&&manifests.get(id)!==stamp.digest)throw new Error('Inconsistent project input digest');
-      manifests.set(id,stamp.digest);
-    }
     const key=r.target+'/'+p.source.id;
     if(histories.has(key)&&!equal(histories.get(key),r.trial.entries))throw new Error('Source evidence differs between transitions');
     histories.set(key,r.trial.entries);

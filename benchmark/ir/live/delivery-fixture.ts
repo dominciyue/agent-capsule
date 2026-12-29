@@ -66,6 +66,15 @@ export function workspaceId(d:Delivery){
   return createHash('sha256').update(JSON.stringify([corePath(d.job),functionSource(d.job.core,true),
     helperPath(d.job),functionSource(d.job.helper,d.fixed),validation(d.job,d.log)])).digest('hex');
 }
+// Independently reconstruct the declared input manifest from the known
+// fixture. Consistency across rows alone would accept a substituted digest.
+export function expectedInputs(d:Delivery){
+  const files=[[corePath(d.job),functionSource(d.job.core,true)],[helperPath(d.job),functionSource(d.job.helper,d.fixed)],
+    ['validate.mjs',validation(d.job,d.log)]].sort(([a],[b])=>a<b?-1:a>b?1:0);
+  const hash=createHash('sha256');
+  for(const [path,body] of files)hash.update(path+'\0'+Buffer.byteLength(body)+'\0').update(body);
+  return {version:1 as const,files:files.length,digest:hash.digest('hex')};
+}
 export function helperId(d:Delivery,repaired:boolean){
   return createHash('sha256').update(functionSource(d.job.helper,d.fixed||repaired)).digest('hex');
 }
