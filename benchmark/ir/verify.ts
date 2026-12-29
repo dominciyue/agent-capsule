@@ -26,7 +26,7 @@ function evaluator(){
   const hash=createHash('sha256');
   for(const file of ['verify.ts','invariants.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
     'validation-scope.ts','live/delivery-fixture.ts','append.ts','transport.ts','sync.ts','manifest-delta.ts',
-    'checkpoints.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts']){
+    'checkpoints.ts','spans.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts']){
     hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
   }
   return hash.digest('hex');

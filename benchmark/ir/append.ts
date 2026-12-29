@@ -96,7 +96,8 @@ if(import.meta.main){
     if(v.help)console.log('bun run benchmark:ir:append [--size EVEN] [--padding BYTES] [--change append|fork|edit|rewrite] [--output NEW.json]');
     else{
       const output=v.output?resolve(v.output):undefined;
-      const input=[import.meta.path,join(import.meta.dir,'manifest-delta.ts')].map(p=>readFileSync(p,'utf8').replaceAll('\r\n','\n'));
+      const input=[import.meta.path,join(import.meta.dir,'manifest-delta.ts'),join(import.meta.dir,'spans.ts')]
+        .map(p=>readFileSync(p,'utf8').replaceAll('\r\n','\n'));
       const evaluator=createHash('sha256').update(input.join('\0')).digest('hex');
       const report={format:'capsule-ir-append/v1',environment:provenance(current),evaluator,
         rows:await appendMatrix(Number(v.size),Number(v.padding),v.change as Change[]|undefined)};

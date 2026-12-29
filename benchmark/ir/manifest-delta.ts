@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {canonical,assertHash} from '../../src/object-format.ts';
 import type {Image} from '../../src/types.ts';
+import {encodeRuns,decodeRuns} from './spans.ts';
 
 // Research codec for the image manifest only. Its output is never published
 // as a Capsule object or accepted by a product bundle reader.
@@ -29,19 +30,21 @@ function parse(bytes:Buffer):Image{
   return x;
 }
 
-export function encodeManifest(base:Buffer,target:Buffer){
+export function encodeManifest(base:Buffer,target:Buffer,codec:'edges'|'runs'='edges'){
   const old=parse(base),next=parse(target);
   const {native,view,...fields}=next;
   const {messages,...remaining}=view;
-  return Buffer.from(canonical({version:1,base:hash(base),fields,view:remaining,
-    native:splice(old.native,native),messages:splice(old.view.messages,messages)}));
+  const encode=codec==='runs'?encodeRuns:splice;
+  return Buffer.from(canonical({version:codec==='runs'?2:1,base:hash(base),fields,view:remaining,
+    native:encode(old.native,native),messages:encode(old.view.messages,messages)}));
 }
 export function decodeManifest(base:Buffer,patch:Buffer,expected:string){
   assertHash(expected);
   const old=parse(base),delta=JSON.parse(patch.toString('utf8'));
-  if(delta?.version!==1||delta.base!==hash(base))throw new Error('Wrong manifest base or version');
-  const next=Buffer.from(canonical({...delta.fields,native:restore(old.native,delta.native),
-    view:{...delta.view,messages:restore(old.view.messages,delta.messages)}}));
+  if(![1,2].includes(delta?.version)||delta.base!==hash(base))throw new Error('Wrong manifest base or version');
+  const decode=delta.version===2?decodeRuns:restore;
+  const next=Buffer.from(canonical({...delta.fields,native:decode(old.native,delta.native),
+    view:{...delta.view,messages:decode(old.view.messages,delta.messages)}}));
   if(hash(next)!==expected)throw new Error('Reconstructed image identity mismatch');
   parse(next);
   return next;

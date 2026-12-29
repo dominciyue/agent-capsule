@@ -17,10 +17,10 @@ const valid=(n:number)=>Number.isSafeInteger(n)&&n>=0;
 // Only the benchmark writes this envelope. A recipient first reconstructs
 // the exact original bytes. The standard import path still validates every
 // object and the receiver's original base graph.
-export function pack(base:Buffer,target:Buffer,bundle:Buffer){
+export function pack(base:Buffer,target:Buffer,bundle:Buffer,codec:'edges'|'runs'='edges'){
   const offset=bundle.indexOf(target);
   if(offset<0||bundle.indexOf(target,offset+1)!==-1)throw new Error('Expected one root payload');
-  const patch=encodeManifest(base,target);
+  const patch=encodeManifest(base,target,codec);
   const header=frameBytes({version:1,offset,size:patch.length,base:digest(base),target:digest(target),original:digest(bundle)});
   return Buffer.concat([magic,header,bundle.subarray(0,offset),patch,bundle.subarray(offset+target.length)]);
 }
@@ -78,7 +78,7 @@ if(import.meta.main){
     if(v.help)console.log('bun run benchmark:ir:transport [--size EVEN] [--padding BYTES] [--change append|fork|edit|rewrite] [--output NEW.json]');
     else{
       const hash=createHash('sha256');
-      for(const file of ['transport.ts','append.ts','manifest-delta.ts'])
+      for(const file of ['transport.ts','append.ts','manifest-delta.ts','spans.ts'])
         hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
       const report={format:'capsule-ir-transport/v1',environment:provenance(current),evaluator:hash.digest('hex'),
         rows:await transportMatrix(Number(v.size),Number(v.padding),v.change as Change[]|undefined)};

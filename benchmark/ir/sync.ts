@@ -77,7 +77,7 @@ export async function synchronize(size:number,steps:number,periods:number[]=[1,4
       receivers.push({period,dest,ack});
     }
     const captures=[],rows:{period:number;step:number;change:string;transferred:number;standard:number;
-      patch:number;gzip:number;patchGzip:number}[]=[];
+      patch:number;runs:number;gzip:number;patchGzip:number;runsGzip:number}[]=[];
     let prior=first;
     for(const {step,change,records,expected} of deltas){
       appendFileSync(file,jsonl(records));
@@ -96,11 +96,14 @@ export async function synchronize(size:number,steps:number,periods:number[]=[1,4
         const stats=await api.createBundle(store,next,delta,r.ack);
         const original=readFileSync(delta),receiver=r.dest.store;
         const wrapper=pack(store.get(r.ack),store.get(next),original);
+        const runs=pack(store.get(r.ack),store.get(next),original,'runs');
         const local=receiver.get(r.ack);
-        if(!fails(()=>unpack(store.get(next),wrapper))||!fails(()=>unpack(local,wrapper.subarray(0,-1))))
-          throw new Error('Invalid receiver base or truncated envelope was accepted');
-        const rebuilt=unpack(local,wrapper);
-        if(!rebuilt.equals(original))throw new Error('Reconstruction changed bytes');
+        for(const packet of [wrapper,runs]){
+          if(!fails(()=>unpack(store.get(next),packet))||!fails(()=>unpack(local,packet.subarray(0,-1))))
+            throw new Error('Invalid receiver base or truncated envelope was accepted');
+        }
+        const rebuilt=unpack(local,runs);
+        if(!rebuilt.equals(original)||!unpack(local,wrapper).equals(original))throw new Error('Reconstruction changed bytes');
         const path=r.dest.path('received')+'.capsule';
         writeFileSync(path,rebuilt,{flag:'wx'});
         const imported=await api.unbundle(receiver,path);
@@ -109,7 +112,7 @@ export async function synchronize(size:number,steps:number,periods:number[]=[1,4
         verifyView(r.dest,next,expected);
         const compressed=gzipSync(original).length,wrappedGzip=gzipSync(wrapper).length;
         rows.push({period:r.period,step,change,transferred:stats.transferredObjects,standard:original.length,patch:wrapper.length,
-          gzip:compressed,patchGzip:wrappedGzip});
+          runs:runs.length,gzip:compressed,patchGzip:wrappedGzip,runsGzip:gzipSync(runs).length});
         r.ack=next;
       }
       prior=next;
@@ -119,8 +122,9 @@ export async function synchronize(size:number,steps:number,periods:number[]=[1,4
       const sent=rows.filter(r=>r.period===period);
       const sum=(fn:(row:typeof sent[number])=>number)=>sent.reduce((n,r)=>n+fn(r),0);
       return {period,updates:sent.length,transferred:sum(r=>r.transferred),standard:sum(r=>r.standard),
-        patch:sum(r=>r.patch),chooseSmaller:sum(r=>Math.min(r.standard,r.patch)),
-        gzip:sum(r=>r.gzip),patchGzip:sum(r=>r.patchGzip),chooseSmallerGzip:sum(r=>Math.min(r.gzip,r.patchGzip))};
+        patch:sum(r=>r.patch),runs:sum(r=>r.runs),chooseSmaller:sum(r=>Math.min(r.standard,r.patch,r.runs)),
+        gzip:sum(r=>r.gzip),patchGzip:sum(r=>r.patchGzip),runsGzip:sum(r=>r.runsGzip),
+        chooseSmallerGzip:sum(r=>Math.min(r.gzip,r.patchGzip,r.runsGzip))};
     });
     return {size,steps,initial:{bytes:base.length,gzip:gzipSync(base).length},captures,rows,summary};
   });
@@ -133,9 +137,9 @@ if(import.meta.main){
     if(v.help)console.log('bun run benchmark:ir:sync --size EVEN --steps 1..64 [--period 1..64 ...] [--output NEW.json]');
     else{
       const hash=createHash('sha256');
-      for(const file of ['sync.ts','transport.ts','manifest-delta.ts','append.ts'])
+      for(const file of ['sync.ts','transport.ts','manifest-delta.ts','append.ts','spans.ts'])
         hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
-      const report={format:'capsule-ir-sync/v1',environment:provenance(current),evaluator:hash.digest('hex'),
+      const report={format:'capsule-ir-sync/v2',environment:provenance(current),evaluator:hash.digest('hex'),
         ...await synchronize(Number(v.size),Number(v.steps),v.period?.map(Number))};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
       console.log(JSON.stringify(report.summary));

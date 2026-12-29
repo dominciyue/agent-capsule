@@ -22,7 +22,8 @@ test('delta streams use each receiver’s last acknowledged root and drain a par
   expect(result.summary.map(r=>r.updates)).toEqual([9,3,1]);
   expect(result.rows.filter(r=>r.period===4).map(r=>r.step)).toEqual([4,8,9]);
   for(const r of result.summary){
-    expect(r.chooseSmaller).toBeLessThanOrEqual(Math.min(r.standard,r.patch));
-    expect(r.chooseSmallerGzip).toBeLessThanOrEqual(Math.min(r.gzip,r.patchGzip));
+    expect(r.chooseSmaller).toBeLessThanOrEqual(Math.min(r.standard,r.patch,r.runs));
+    expect(r.chooseSmallerGzip).toBeLessThanOrEqual(Math.min(r.gzip,r.patchGzip,r.runsGzip));
   }
+  expect(result.summary[2].runs).toBeLessThan(result.summary[2].patch);
 },60_000);

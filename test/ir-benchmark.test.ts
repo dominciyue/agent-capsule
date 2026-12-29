@@ -104,6 +104,14 @@ test('manifest experiment reproduces canonical bytes and rejects stale bases, co
     const binary=Buffer.concat([Buffer.from([0,127,255]),target,Buffer.from([13,10])]);
     const transport=pack(base,target,binary);
     expect(unpack(base,transport).equals(binary)).toBe(true);
+    expect(unpack(base,pack(base,target,binary,'runs')).equals(binary)).toBe(true);
+    const runs=encodeManifest(base,target,'runs');
+    expect(decodeManifest(base,runs,b).equals(target)).toBe(true);
+    expect(()=>decodeManifest(target,runs,b)).toThrow();
+    expect(()=>decodeManifest(base,runs,a)).toThrow();
+    const p=JSON.parse(runs.toString());
+    p.messages.length+=1;
+    expect(()=>decodeManifest(base,Buffer.from(JSON.stringify(p)),b)).toThrow();
     expect(()=>pack(base,target,Buffer.concat([binary,binary]))).toThrow();
     expect(()=>unpack(target,transport)).toThrow();
     expect(()=>unpack(base,transport.subarray(0,12))).toThrow();
