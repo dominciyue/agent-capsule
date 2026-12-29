@@ -9,9 +9,10 @@ import {scenarios,type Entry} from './scenarios.ts';
 import {decide} from './agent.ts';
 import {arms,summarize,type Pair} from './score.ts';
 
-type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[];inspection?:ReturnType<typeof import('./holdout.ts').inspectCheckpoint>}[]};
-export async function probe(checkout:string,target:Target,ids:string[],display?:string):Promise<Probe>{
-  const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...(display?['--display='+display]:[]),...ids],
+type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[];
+  records?:ReturnType<typeof import('./bridge-records.ts').alignRecords>;inspection?:ReturnType<typeof import('./holdout.ts').inspectCheckpoint>}[]};
+export async function probe(checkout:string,target:Target,ids:string[],display?:string,bridge=false):Promise<Probe>{
+  const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...(display?['--display='+display]:[]),...(bridge?['--bridge']:[]),...ids],
     {stdin:'ignore',stdout:'pipe',stderr:'inherit',timeout:450000});
   const [code,text]=await Promise.all([child.exited,new Response(child.stdout).text()]);
   if(code!==0)throw new Error('Could not collect '+target+' requests');
@@ -22,7 +23,7 @@ export async function probe(checkout:string,target:Target,ids:string[],display?:
 
 export function fingerprint(){
   const hash=createHash('sha256');
-  for(const name of ['scenarios.ts','holdout.ts','challenges.ts','probe.ts','wire.ts','agent.ts','workflow.mjs','run.ts','score.ts','../fixtures.ts','../product.ts','../../native-coding/messages-provider.ts'])
+  for(const name of ['scenarios.ts','holdout.ts','challenges.ts','bridge-records.ts','probe.ts','wire.ts','agent.ts','workflow.mjs','run.ts','score.ts','../fixtures.ts','../product.ts','../../native-coding/messages-provider.ts'])
     hash.update(name).update('\0').update(readFileSync(join(import.meta.dir,name),'utf8').replaceAll('\r\n','\n')).update('\0');
   return hash.digest('hex');
 }

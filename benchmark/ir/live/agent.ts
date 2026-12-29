@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {instruction,type Entry,type Policy,type Step} from './scenarios.ts';
 import {journeyPrompt,type JourneyAttempt} from './challenges.ts';
+import {receiptNote,type alignRecords} from './bridge-records.ts';
 
 // Pin the MCP program for the duration of a long matrix, just like the
 // in-memory scorer. Individual sessions cannot pick up later source edits.
@@ -15,7 +16,7 @@ export type Attempt={
 
 // An ephemeral Codex process sees one blinded synthetic request. Only the
 // bounded queue tool is registered. Count operations from its own receipt file.
-export async function decide(entries:Entry[],model:string,cli:string,policy:Policy,extended=false,exit?:number):Promise<JourneyAttempt>{
+export async function decide(entries:Entry[],model:string,cli:string,policy:Policy,extended=false,exit?:number,records?:ReturnType<typeof alignRecords>):Promise<JourneyAttempt>{
   const cwd=mkdtempSync(join(tmpdir(),'ir-decision-'));
   const file=join(cwd,'operations.jsonl'),start=Date.now();
   try{
@@ -30,7 +31,7 @@ export async function decide(entries:Entry[],model:string,cli:string,policy:Poli
     const cmd=[cli,'exec','--skip-git-repo-check','--ephemeral','--ignore-user-config','--no-read-memories','--no-subagents',
       '--disable','multi_agent_v2','--disable','apps','--disable','shell_tool','--disable','hooks','--web-search','disabled',
       '--sandbox','read-only','--effort','low','--json','--model',model,'-c',server,'-'];
-    const prompt=exit===undefined?instruction(entries,policy,extended):journeyPrompt(entries);
+    const prompt=(exit===undefined?instruction(entries,policy,extended):journeyPrompt(entries))+(records?'\n'+receiptNote(records):'');
     const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(prompt),stdout:'pipe',stderr:'ignore',timeout:90000});
     const [code,stdout]=await Promise.all([child.exited,new Response(child.stdout).text()]);
     const events=stdout.trim().split(/\r?\n/).flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});

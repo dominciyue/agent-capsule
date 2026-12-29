@@ -9,6 +9,7 @@ import {followup,history,scenarios,type Scenario} from './scenarios.ts';
 import {readWire} from './wire.ts';
 import {holdout,inspectCheckpoint,restoreCheckpoint} from './holdout.ts';
 import {challenges} from './challenges.ts';
+import {alignRecords,bridgeCases} from './bridge-records.ts';
 import {supportedDisplays,type ProcessDisplay} from '../../../src/process-status.ts';
 
 function piReply(){
@@ -19,7 +20,7 @@ function piReply(){
 
 // These clients only serialize the next request. They receive dummy local
 // credentials, no executable tools and a text-only response from loopback.
-async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario|typeof holdout[number],processDisplay?:ProcessDisplay){
+async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario|typeof holdout[number],processDisplay?:ProcessDisplay,bridge=false){
   const f=fixture(root,api);
   const restored='codes' in s?restoreCheckpoint(f,s,target,processDisplay):
     f.receive(f.source('codex',history(s)),target,{processDisplay});
@@ -66,7 +67,8 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
     const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
     const entries=readWire(matching[0],'codes' in s);
-    if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries)};
+    if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries),
+      ...(bridge?{records:alignRecords(f.view(restored.recaptured),target,entries)}:{})};
     if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
     return {id:s.id,entries};
   }finally{server.stop(true);}
@@ -76,6 +78,8 @@ if(import.meta.main){
   const [checkout,target,...ids]=process.argv.slice(2);
   const mode=ids[0]?.startsWith('--display=')?ids.shift()!.slice(10):undefined;
   const display=supportedDisplays.find(m=>m===mode);
+  const bridge=ids[0]==='--bridge';
+  if(bridge)ids.shift();
   if(mode!==undefined && !display)throw new Error('Unknown process display');
   if(target!=='pi' && target!=='claude')throw new Error('Unknown client');
   const directory=resolve(checkout),environment=provenance(directory);
@@ -87,7 +91,8 @@ if(import.meta.main){
       CLAUDE_CONFIG_DIR:join(home,'.claude'),PI_CODING_AGENT_DIR:join(home,'.pi'),CAPSULE_NO_UPDATE_CHECK:'1'});
     for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','CAPSULE_PI_RUNTIME','CAPSULE_DSH_RUNTIME'])delete process.env[name];
     const api=await product(directory),trials=[];
-    for(const s of ids.length?[...scenarios,...holdout,...challenges]:scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display));
+    const cases=bridge?bridgeCases.map(b=>b.scenario):ids.length?[...scenarios,...holdout,...challenges]:scenarios;
+    for(const s of cases)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display,bridge));
     console.log(JSON.stringify({environment,target,trials}));
   }finally{rmSync(root,{recursive:true,force:true});}
 }
