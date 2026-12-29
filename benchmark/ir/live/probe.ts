@@ -45,6 +45,11 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
 
 export async function resumeWire(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},extended:boolean|'large',
   forbidden:readonly string[]=[]){
+  return readWire(await resumeMessages(root,target,r,forbidden),extended);
+}
+
+export async function resumeMessages(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},
+  forbidden:readonly string[]=[],prompt=followup):Promise<Parameters<typeof readWire>[0]>{
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -53,7 +58,7 @@ export async function resumeWire(root:string,target:Target,r:{workspace:string;s
     const body=await req.json();
     if(!Array.isArray(body.messages))return new Response('Invalid request',{status:400});
     if(requests.length>=4)return new Response('Limit',{status:400});
-    requests.push(body.messages);
+    requests.push(body);
     return new Response(target==='pi'?piReply():messagesEvents('Captured.','trial',body.model),
       {headers:{'content-type':'text/event-stream'}});
   }});
@@ -69,14 +74,14 @@ export async function resumeWire(root:string,target:Target,r:{workspace:string;s
         apiKey:'loopback-test-only',models:[{id:'ir-probe',name:'IR Probe',reasoning:false,input:['text'],contextWindow:128000,maxTokens:512}]}}}));
       const cli=process.env.CAPSULE_IR_PI_CLI??'pi';
       cmd=[...(/\.m?js$/.test(cli)?['node',cli]:[cli]),'-p','--session',r.session,'--model','probe/ir-probe','--no-tools',
-        '--no-extensions','--no-mcp','--no-skills','--no-prompt-templates','--no-themes','--no-context-files',followup];
+        '--no-extensions','--no-mcp','--no-skills','--no-prompt-templates','--no-themes','--no-context-files',prompt];
     }else{
       const dir=join(config,'projects',claudeProjectDirectory(r.workspace));
       mkdirSync(dir,{recursive:true});
       copyFileSync(r.session,join(dir,r.sessionId+'.jsonl'));
       cmd=[process.env.CAPSULE_CLAUDE_BINARY??'claude','-p','--bare','--output-format','json','--model','claude-sonnet-4-6',
         '--tools','','--permission-mode','dontAsk','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
-        '--disable-slash-commands','--resume',r.sessionId,followup];
+        '--disable-slash-commands','--resume',r.sessionId,prompt];
     }
     const child=Bun.spawn(cmd,{cwd:r.workspace,env,stdin:'ignore',stdout:'pipe',stderr:'pipe',timeout:45000});
     const [code,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
@@ -84,13 +89,15 @@ export async function resumeWire(root:string,target:Target,r:{workspace:string;s
       if(process.env.IR_PROBE_DIAGNOSTICS==='1')console.error((stderr||stdout).slice(0,450));
       throw new Error(target+' resume exited '+code);
     }
-    const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
+    const matching=requests.filter(request=>JSON.stringify(request.messages).includes(prompt));
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
     if(forbidden.length){
-      const payload=JSON.stringify(matching[0]);
-      if(forbidden.some(s=>payload.includes(s)))throw new Error('Excluded output in provider messages');
+      for(const request of requests){
+        const payload=JSON.stringify(request);
+        if(forbidden.some(s=>payload.includes(s)))throw new Error('Excluded fragment in provider request');
+      }
     }
-    return readWire(matching[0],extended);
+    return matching[0].messages;
   }finally{server.stop(true);}
 }
 
