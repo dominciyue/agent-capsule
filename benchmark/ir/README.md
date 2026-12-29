@@ -6,6 +6,8 @@ The [process display experiment](live/DISPLAY.md) measures the impact and token 
 
 The [robustness suite](live/ROBUSTNESS.md) adds seeded round trips, held-out cases, multi-step decisions and matched cross-model reports. See [measured results](live/ROBUSTNESS-RESULTS.md).
 
+The [delivery and workspace trials](live/DELIVERY.md) measure whether a handoff produces a tested change and when a previous validation can still apply.
+
 Use this offline suite to compare how two versions of Capsule preserve evidence during a handoff. Each case supplies synthetic native records or a capture fixture, a destination and an independent expectation. The runner exercises real saves, projections, restores and bundle imports in temporary directories. It never issues a model request, executes a historical command or registers a desktop session.
 
 ## Run

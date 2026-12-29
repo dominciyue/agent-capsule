@@ -6,6 +6,8 @@ The [process display experiment](DISPLAY.md) holds the revision fixed and compar
 
 The [robustness experiments](ROBUSTNESS.md) evaluate new histories, repeated migrations, two-step queue operations and a separate process record. See [the results](ROBUSTNESS-RESULTS.md) for cross-model comparisons.
 
+The [delivery and workspace trials](DELIVERY.md) measure tested changes, redundant repairs, duplicate submissions and stale validation results on restored projects.
+
 This profile measures one real agent decision after Capsule hands off a Codex validation job. It keeps the decision model fixed while varying the captured Capsule revision and the receiver that serializes the history. The [offline IR suite](../README.md) separately checks archive and View fidelity.
 
 ## Reproduce a trial
