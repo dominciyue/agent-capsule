@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {readFileSync,renameSync,writeFileSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+import {join,posix,resolve} from 'node:path';
 import {isDeepStrictEqual as equal,parseArgs} from 'node:util';
 import {exercise} from './run.ts';
 import {current,provenance} from './product.ts';
@@ -22,14 +23,33 @@ type Result={name:string;metrics:Metrics;ms:number};
 const format='capsule-ir-verification/v1';
 const seed=3356681;
 
+const evaluatorFiles=['verify.ts','invariants.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
+    'validation-scope.ts','live/delivery-fixture.ts','append.ts','transport.ts','sync.ts','manifest-delta.ts',
+    'checkpoints.ts','spans.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts'];
 function evaluator(){
   const hash=createHash('sha256');
-  for(const file of ['verify.ts','invariants.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
-    'validation-scope.ts','live/delivery-fixture.ts','append.ts','transport.ts','sync.ts','manifest-delta.ts',
-    'checkpoints.ts','spans.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts']){
+  for(const file of evaluatorFiles){
     hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
   }
   return hash.digest('hex');
+}
+
+type Environment=ReturnType<typeof provenance>;
+// A newer documentation commit is harmless. A different worker build,
+// implementation, runtime, fixture, pin or scoring rule is not comparable.
+export function validateEnvironment(recorded:Environment,now:Environment){
+  if(!recorded||typeof recorded.revision!=='string'||!/^[0-9a-f]{40}$/.test(recorded.revision)||
+    recorded.dirty!==false||!equal({...recorded,revision:now.revision},now))
+    throw new Error('Incompatible product, runtime or workers');
+  const git=(...args:string[])=>execFileSync('git',['-C',current,...args],{stdio:'pipe',timeout:30000});
+  const files=['src','integrations','runtime-pins.json','bun.lock','package.json','scripts',
+    'test/regression-corpus/native-surface.ts',...['cases.ts','fixtures.ts','product.ts','score.ts','run.ts',...evaluatorFiles]
+      .map(f=>posix.join('benchmark/ir',f))];
+  try{
+    git('merge-base','--is-ancestor',recorded.revision,now.revision);
+    git('diff','--quiet',recorded.revision,'--',...files);
+    if(git('status','--porcelain','--',...files).length)throw new Error();
+  }catch{throw new Error('Use a clean checkout matching the recorded verification inputs');}
 }
 
 export function schedule(extended:boolean){
@@ -90,13 +110,15 @@ async function main(){
     if(v.output||v.extended)throw new Error('Review accepts a single recorded suite');
     const r=JSON.parse(readFileSync(v.review,'utf8'));
     if(r?.format!==format||r.state!=='complete'||r.evaluator!==evaluator()||typeof r.extended!=='boolean'||
-      r.environment?.suite!==provenance(current).suite)throw new Error('Incompatible evaluator or incomplete verification');
+      !Number.isFinite(Date.parse(r.started)))throw new Error('Incompatible evaluator or incomplete verification');
+    validateEnvironment(r.environment,provenance(current));
     validateStages(r.extended,r.stages);
     console.log('Verified recorded stage counts for '+r.environment.revision);
     return;
   }
   const extended=!!v.extended,output=v.output?resolve(v.output):undefined;
   const meta={format,extended,evaluator:evaluator(),environment:provenance(current),started:new Date().toISOString()};
+  if(output)validateEnvironment(meta.environment,meta.environment);
   const stages:Result[]=[];
   const serialize=(state:string)=>JSON.stringify({...meta,stages,state},null,2)+'\n';
   if(output)writeFileSync(output,serialize('running'),{flag:'wx',mode:0o600});
@@ -121,7 +143,9 @@ async function main(){
     record('running');
   }
   validateStages(extended,stages);
-  const {revision,...env}=meta.environment,{revision:latest,...end}=provenance(current);
+  const final=provenance(current);
+  if(output)validateEnvironment(meta.environment,final);
+  const {revision,...env}=meta.environment,{revision:latest,...end}=final;
   if(!equal(env,end)||meta.evaluator!==evaluator())throw new Error('Product, workers or evaluator changed during verification');
   record('complete');
   console.log(stages.length+' offline stages passed, starting revision '+revision.slice(0,10)+(latest!==revision?' (HEAD advanced)':''));

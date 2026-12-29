@@ -1,5 +1,16 @@
 import {expect,test} from 'bun:test';
-import {schedule,validateStages} from '../benchmark/ir/verify.ts';
+import {schedule,validateStages,validateEnvironment} from '../benchmark/ir/verify.ts';
+import type {provenance} from '../benchmark/ir/product.ts';
+
+test('correct offline stage counts cannot compensate for mismatched build or runtime identity',()=>{
+  const env:ReturnType<typeof provenance>={revision:'a'.repeat(40),dirty:false,suite:'s',sources:'p',workers:'w',
+    pins:'pins',platform:process.platform,arch:process.arch,bun:Bun.version};
+  for(const field of ['revision','sources','suite','workers','pins','platform','arch','bun']){
+    expect(()=>validateEnvironment({...env,[field]:'different'},env)).toThrow('Incompatible product');
+  }
+  expect(()=>validateEnvironment({...env,dirty:true},{...env,dirty:true})).toThrow('Incompatible product');
+  expect(()=>validateEnvironment({...env,revision:'0'.repeat(40)},env)).toThrow('clean checkout');
+});
 
 test('offline plans require all expected observations, including isolated event streams',()=>{
   const compact=schedule(false),full=schedule(true);
