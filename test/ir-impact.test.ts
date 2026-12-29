@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {impact,impactOutcome,impactSummary,driftMix,type ImpactPair} from '../benchmark/ir/live/impact.ts';
+import {impact,impactOutcome,impactSummary,driftMix,matchWire,type ImpactPair} from '../benchmark/ir/live/impact.ts';
 import {deliveries,planDelivery} from '../benchmark/ir/live/delivery-fixture.ts';
 import type {Submission} from '../benchmark/ir/live/delivery-score.ts';
 import type {Step} from '../benchmark/ir/live/scenarios.ts';
@@ -42,4 +42,19 @@ test('paired summaries retain opposing changes, unknown token counts and unequal
 test('do not summarize wire, incomplete, unknown or absent live trials',()=>{
   for(const records of [[],[{}],[null],[{format:'capsule-ir-delivery/v1',mode:'wire'}],
     [{format:'capsule-ir-drift/v1',state:'incomplete'}]])expect(()=>impact(records)).toThrow();
+});
+
+test('fresh wire controls may change revisions but must reproduce all reviewed evidence in order',()=>{
+  const env={revision:'f'.repeat(40),dirty:false};
+  const control={environment:env,mode:'wire',format:'capsule-ir-delivery/v1',state:'complete',
+    rows:[{id:'a',tokens:10,attempts:{}},{id:'b',tokens:11,attempts:{}}],clients:{pi:'1',claude:'2'},node:'24',tokenizer:{version:1}};
+  const run={...control,mode:'live',environment:{...env,revision:'a'.repeat(40)},
+    rows:control.rows.map(r=>({...r,attempts:{selected:1}}))};
+  expect(matchWire(control,[run])).toEqual({revision:env.revision,rows:2,matchedRuns:1});
+  for(const change of [{mode:'live'},{state:'probing'},{environment:{...env,dirty:true}},{node:'25'},
+    {clients:{pi:'2',claude:'1'}},{tokenizer:{version:2}},{rows:run.rows},{rows:[...control.rows].reverse()},
+    {rows:control.rows.map(r=>({...r,tokens:9}))}]){
+    expect(()=>matchWire({...control,...change},[run])).toThrow();
+  }
+  expect(()=>matchWire(control,[])).toThrow();
 });

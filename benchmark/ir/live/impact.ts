@@ -1,5 +1,5 @@
 import {readFileSync,writeFileSync} from 'node:fs';
-import {parseArgs} from 'node:util';
+import {isDeepStrictEqual as equal,parseArgs} from 'node:util';
 import {compareDeliveries} from './delivery.ts';
 import {compareDrift} from './drift.ts';
 import {deliveryCase,deliveries} from './delivery-fixture.ts';
@@ -81,7 +81,27 @@ export function driftMix(pairs:ImpactPair[]){
     repeatedTerminal:metric('repeatedTerminal'),operations:metric('operations'),inputTokens:metric('inputTokens')};
 }
 
-export function impact(reports:unknown[],retest=false){
+type WireTrial={
+  format:string;mode:string;state:string;environment:{revision:string;dirty:boolean};
+  rows:{attempts:object}[];clients:Record<string,string>;node:string;tokenizer?:unknown;
+};
+
+// Historical and present product digests are allowed to differ. Compare the
+// entire observed matrix, order and costs after suppressing only decisions.
+// A match does not predict the outcome of another stochastic model call.
+export function matchWire(wire:WireTrial,recorded:WireTrial[]){
+  if(!recorded.length||wire.mode!=='wire'||wire.state!=='complete'||wire.environment?.dirty!==false||
+    typeof wire.environment.revision!=='string'||!/^[a-f0-9]{40}$/.test(wire.environment.revision))
+    throw new Error('Need a clean complete wire report for a reviewed experiment');
+  for(const prior of recorded){
+    if(wire.format!==prior.format||!equal(wire.clients,prior.clients)||wire.node!==prior.node||
+      !equal(wire.tokenizer,prior.tokenizer)||!equal(wire.rows,prior.rows.map(row=>({...row,attempts:{}}))))
+      throw new Error('Client, evidence, order or token counts changed');
+  }
+  return {revision:wire.environment.revision,rows:wire.rows.length,matchedRuns:recorded.length};
+}
+
+export function impact(reports:unknown[],retest=false,wires:WireTrial[]=[]){
   const delivery:DeliveryRun[]=[],drift:DriftRun[]=[];
   if(!reports.length)throw new Error('Supply completed live reports');
   for(const r of reports){
@@ -111,17 +131,28 @@ export function impact(reports:unknown[],retest=false){
   }
   // No prompts, paths, conversation IDs, receipts or raw model responses.
   // Each section is its own experiment. Never pool across different tasks.
-  return {format:'capsule-ir-impact/v1',retested:retest,experiments,
+  const wireMatches:Record<string,ReturnType<typeof matchWire>>={};
+  for(const wire of wires){
+    const kind=wire?.format==='capsule-ir-delivery/v1'?'delivery':wire?.format==='capsule-ir-drift/v1'?'drift':undefined;
+    if(!kind||wireMatches[kind])throw new Error('Unknown or duplicate wire report');
+    wireMatches[kind]=matchWire(wire,kind==='delivery'?delivery:drift);
+  }
+  if(wires.length&&Object.keys(wireMatches).length!==Object.keys(experiments).length)
+    throw new Error('Supply one wire control per experiment');
+  return {format:'capsule-ir-impact/v1',retested:retest,experiments,...(wires.length?{wireMatches}:{}),
     ...(experiments.drift?{driftMix:driftMix(experiments.drift.pairs)}:{})};
 }
 
 if(import.meta.main){
   try{
-    const {values:v}=parseArgs({options:{report:{type:'string',multiple:true},output:{type:'string'},retest:{type:'boolean'},help:{type:'boolean'}}});
-    if(v.help)console.log('bun run benchmark:ir:impact --report COMPLETED.json [--report OTHER.json] [--retest] [--output NEW.json]');
+    const {values:v}=parseArgs({options:{report:{type:'string',multiple:true},wire:{type:'string',multiple:true},
+      output:{type:'string'},retest:{type:'boolean'},help:{type:'boolean'}}});
+    if(v.help)console.log('bun run benchmark:ir:impact --report COMPLETED.json [--report OTHER.json] [--wire WIRE.json ...] [--retest] [--output NEW.json]');
     else{
-      const result=impact((v.report??[]).map(path=>JSON.parse(readFileSync(path,'utf8'))),v.retest);
+      const read=(path:string)=>JSON.parse(readFileSync(path,'utf8'));
+      const result=impact((v.report??[]).map(read),v.retest,(v.wire??[]).map(read));
       if(v.output)writeFileSync(v.output,JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600});
+      if(result.wireMatches)console.log(JSON.stringify(result.wireMatches));
       for(const [name,r] of Object.entries(result.experiments))console.log(JSON.stringify({name,...r.all}));
     }
   }catch(e){console.error(e);process.exitCode=2;}

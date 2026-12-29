@@ -26,8 +26,10 @@ bun run benchmark:ir:delivery --report ../delivery-a.json --report ../delivery-b
 bun run benchmark:ir:dispatch --report ../delivery-a.json --report ../delivery-b.json
 bun run benchmark:ir:drift --report ../drift-a.json --report ../drift-b.json --retest
 bun run benchmark:ir:dispatch --report ../drift-a.json --report ../drift-b.json
-bun run benchmark:ir:impact --report ../delivery-a.json --report ../delivery-b.json --report ../drift-a.json --report ../drift-b.json --retest --output ../impact.json
+bun run benchmark:ir:impact --report ../delivery-a.json --report ../delivery-b.json --report ../drift-a.json --report ../drift-b.json --wire ../delivery-wire.json --wire ../drift-wire.json --retest --output ../impact.json
 ```
+
+Use one optional `--wire` control per experiment to compare a fresh product build with the reviewed live observations. The two builds may differ. The client and Node versions, tokenizer, normalized evidence, operation order planned for the experiment, workspace measurements and token counts must match row for row. This comparison reports the revision stated in the wire file. It does not authenticate the file. When a comparison fails, inspect the changed observations before reusing historical decisions. At `99f824e`, fresh captures matched all 40 delivery rows and all 32 drift rows for each model.
 
 The reviewer reads tracked blobs from the recorded Git revision without checking them out. It verifies source, fixture, evaluator and pin digests, then requires matching recorded workers, platform, client versions, decision configuration, tokenization and ordered observations within a comparison. Reports with the same run identity cannot be pooled twice. Worker digests are compared as recorded. This is a consistency check. It cannot authenticate a report or reproduce a stochastic decision. Keep the raw reports private and retain the commit history needed for review.
 

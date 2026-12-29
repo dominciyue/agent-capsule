@@ -71,7 +71,7 @@ The [native reader](../../test/regression-corpus/native-surface.ts) reads the ta
 
 ## Baseline and CI
 
-On Windows, the original 20 scenarios reproduced 16 unmet checks out of 110 on `79057c9`. The process status fix in `df1098a` passed all 110 with the same evaluator. Adding IR-021 brings the suite to 119 checks. Re-run the baseline with this checkout's evaluator before comparing the expanded suite.
+On Windows, the original 20 scenarios reproduced 16 unmet checks out of 110 on `79057c9`. The process status fix in `df1098a` passed all 110 with the same evaluator. Adding IR-021 brings the suite to 119 checks. With independently rebuilt products and the evaluator from `99f824e`, the expanded suite had 21 unmet checks on `79057c9` and zero on `99f824e`. All 21 differences were improvements. Re-run both sides if the evaluator changes.
 
 | Case | Unmet | Observation |
 | --- | ---: | --- |
