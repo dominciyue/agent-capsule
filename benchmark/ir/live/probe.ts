@@ -34,6 +34,16 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
     f.receive(f.source('codex',history(s)),target,{processDisplay});
   const r=restored.recovery;
   const received=project?measureDelivery(r.workspace,project):undefined;
+  const entries=await resumeWire(root,target,r,'codes' in s);
+  if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries),
+    ...(project?{project:{source,received}}:{}),
+    ...('drift' in restored?{drift:restored.drift}:{}),
+    ...(bridge?{records:alignRecords(f.view(restored.recaptured),target,entries)}:{})};
+  if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
+  return {id:s.id,entries};
+}
+
+export async function resumeWire(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},extended:boolean|'large'){
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -75,13 +85,7 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
     }
     const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
-    const entries=readWire(matching[0],'codes' in s);
-    if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries),
-      ...(project?{project:{source,received}}:{}),
-      ...('drift' in restored?{drift:restored.drift}:{}),
-      ...(bridge?{records:alignRecords(f.view(restored.recaptured),target,entries)}:{})};
-    if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
-    return {id:s.id,entries};
+    return readWire(matching[0],extended);
   }finally{server.stop(true);}
 }
 

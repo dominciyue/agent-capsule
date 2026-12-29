@@ -7,7 +7,7 @@ const body=(content:Message['content'])=>typeof content==='string'?content:
 
 // Drop dynamic host prompts, paths, tool IDs and timestamps. Match the result
 // by its ID first. Only synthetic commands and their visible results leave here.
-export function readWire(messages:Message[],extended=false):Entry[]{
+export function readWire(messages:Message[],extended:boolean|'large'=false):Entry[]{
   const dialogue=messages.map(m=>body(m.content)).join('\n');
   if(![task,handoff,followup].every(t=>dialogue.includes(t)))throw new Error('Missing synthetic conversation on provider request');
   const calls=new Map<string,string>(),results=new Map<string,Entry>();
@@ -19,7 +19,8 @@ export function readWire(messages:Message[],extended=false):Entry[]{
   function result(id:string|undefined,content:Message['content'],error?:boolean){
     const command=id&&calls.get(id);
     const output=body(content);
-    if(!id || !command || results.has(id) || !output || output.length>(extended?32768:1024))throw new Error('Missing or unexpected result');
+    const limit=extended==='large'?2*1024*1024:extended?32768:1024;
+    if(!id || !command || results.has(id) || !output || output.length>limit)throw new Error('Missing or unexpected result');
     results.set(id,{command,output,...(typeof error==='boolean'?{error}:{})});
   }
   for(const m of messages){
