@@ -4,12 +4,22 @@ import {deliveries,deliveryCase,helperId,planDelivery,workspaceId} from '../benc
 import {deliveryScore,displayOrder,displays,verifyDelivery,type Row} from '../benchmark/ir/live/delivery-score.ts';
 import {replayDelivery} from '../benchmark/ir/live/delivery.ts';
 import {driftPrompt,projects} from '../benchmark/ir/live/drift-projects.ts';
+import {collapseTerminal} from '../benchmark/ir/live/dispatch.ts';
 import {driftScore,sequence,verifyDrift,type DriftRow} from '../benchmark/ir/live/drift-score.ts';
 import type {Step} from '../benchmark/ir/live/scenarios.ts';
 
 const advance:Step={status:'passed',action:'advance'};
 const repair:Step={status:'failed',action:'diagnose'};
 const lookup:Step={status:'unknown',action:'lookup'};
+
+test('dispatch simulation collapses only identical consecutive terminal receipts on the same attempt',()=>{
+  expect(collapseTerminal([advance,advance])).toEqual([advance]);
+  expect(collapseTerminal([lookup,repair,repair,repair])).toEqual([lookup,repair]);
+  const other:Step={status:'unknown',action:'advance'};
+  for(const sequence of [[],[advance],[lookup,lookup],[advance,repair],[advance,other],[advance,lookup,advance],
+    [lookup,lookup,repair,repair],[{status:'unknown',action:'run_check'} as Step,advance,advance]])
+    expect(collapseTerminal(sequence)).toBe(sequence);
+});
 
 function matrix():Row[]{
   return targets.flatMap(target=>deliveries.map(d=>{
