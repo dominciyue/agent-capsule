@@ -33,13 +33,18 @@ test('selected Codex turns keep the observed failure without retaining omitted o
         expect(bytes.includes('capsuleProcessStatus')).toBe(false);
         expect(bytes.includes('exitCode')).toBe(false);
       }
-      for(const host of ['pi','claude'] as const){
+      for(const host of ['pi','claude','codex'] as const){
         const received=f.receive(id,host);
         const native=readFileSync(received.recovery.session,'utf8');
         expect(native.includes('RAW-selected')).toBe(chat==='full');
         const [r]=f.view(received.recapture()).filter(m=>m.role==='toolResult');
         expect(r.isError).toBe(true);
         if(chat==='full')expect(r.details).toMatchObject({processStatus:{state:'exited',exitCode:17}});
+        if(host==='codex'&&chat==='calls'){
+          expect(r.details).toMatchObject({processStatus:{state:'unknown'}});
+          expect(native.includes('capsuleOmittedError')).toBe(true);
+          expect(native.includes('exitCode')).toBe(false);
+        }
       }
     }
   });
@@ -61,7 +66,7 @@ test('output benchmark tests the exact serialized limit and checks the independe
   expect(()=>outputBody(-1,'varied',0)).toThrow();
   await expect(outputMatrix([128,128])).rejects.toThrow();
   const report=await outputMatrix([16350,16351],['repeated']);
-  expect(report.summary).toMatchObject({images:10,receivers:30,failures:0});
+  expect(report.summary).toMatchObject({images:10,receivers:30,failures:0,limitations:0});
   const [at,over]=report.rows.filter(r=>r.mode==='folded');
   expect(at).toMatchObject({encoded:16384,folded:0,raw:true});
   expect(over).toMatchObject({encoded:16385,folded:4,raw:false});

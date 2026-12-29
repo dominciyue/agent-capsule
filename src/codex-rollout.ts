@@ -298,7 +298,7 @@ function nativeResponse(p:RecordValue):boolean {
 // a regular function named tool_search, which expects function_call_output.
 export type CodexPending=Map<string,string|{search:string}>;
 
-export function projectCodexItem(p:RecordValue,pending:CodexPending,emit:(value:RecordValue)=>void,covered=false,receipt?:Json) {
+export function projectCodexItem(p:RecordValue,pending:CodexPending,emit:(value:RecordValue)=>void,covered=false,receipt?:Json,omittedError?:Json) {
   const time=0;
   if(nativeResponse(p)&&p.type!=='local_shell_call'){
     if(!covered && typeof p.call_id==='string'){
@@ -378,7 +378,11 @@ export function projectCodexItem(p:RecordValue,pending:CodexPending,emit:(value:
     const content=typeof result==='string'?[{type:'text',text:result}]:Array.isArray(result)?result.map(block=>record(block)&&['input_text','output_text'].includes(String(block.type))?{type:'text',text:field(block,'text')}:block):reject('CODEX_INVALID_OUTPUT',id);
     // Shell status is resolved after grouping, when late process events and
     // tool provenance are available. Stdout may contain arbitrary examples.
-    const isError=name==='apply_patch'&&typeof result==='string'&&
+    // A calls-only export can retain an error bit but no exit code. Accept
+    // this annotation only on the omitted result of the associated shell call.
+    const omitted=name==='exec_command'&&p.type==='function_call_output'&&result==='[omitted]'&&receipt===undefined&&
+      record(omittedError)&&omittedError.version===1&&omittedError.callId===id&&Object.keys(omittedError).length===2;
+    const isError=omitted||name==='apply_patch'&&typeof result==='string'&&
       /^(?:apply_patch verification failed|Exit code: (?!0\b)-?\d+)/.test(result);
     emit({role:'toolResult',toolName:typeof name==='string'?name:'',toolCallId:id,content,isError,timestamp:time,
       ...(name==='exec_command'?receiptDetails(receipt,id):{})});
@@ -679,7 +683,7 @@ export function captureCodexSpool(session: string, directory: string, originalSe
           recordExtension(extensions,'ignorable-event');
           if(!['additional_tools','configuration_update','compaction'].includes(String(p.type)))peripheral.record(String(p.type));
         }
-        projectCodexItem(p,pending,covered?()=>{}:emitResponse,covered,row.capsuleProcessStatus);
+        projectCodexItem(p,pending,covered?()=>{}:emitResponse,covered,row.capsuleProcessStatus,row.capsuleOmittedError);
       }
       else if(row.type==='compacted') {
         if(covered)continue;
@@ -699,7 +703,9 @@ export function captureCodexSpool(session: string, directory: string, originalSe
         }
       } else if(row.type==='event_msg') {
         const kind=field(p,'type');
-        if(kind==='exec_command_end' && !covered && Number.isSafeInteger(p.exit_code))hasExitEvents=true;
+        // Even a lone malformed completion must suppress stale success
+        // receipts and fallback frames. Match the index admission rule.
+        if(kind==='exec_command_end'&&!covered&&typeof p.call_id==='string')hasExitEvents=true;
         checkpoint?.event(p,row.timestamp,pending);
         if(metricEvent(p)||rawResponseCompleted(p))recordExtension(extensions,'telemetry-event');
         else if(!observedEvents.has(kind)){recordExtension(extensions,'ignorable-event');peripheral.record(kind);}
@@ -818,7 +824,7 @@ export function* codexTeachingMessages(rows:Iterable<RecordValue>):Generator<Rec
     }else if(active&&row.type==='response_item'){
       if(item.type==='agent_message'||item.type==='reasoning'||item.type==='message'&&item.role!=='assistant')continue;
       const emitted:RecordValue[]=[];
-      projectCodexItem(item,pending,message=>emitted.push(message),false,row.capsuleProcessStatus);
+      projectCodexItem(item,pending,message=>emitted.push(message),false,row.capsuleProcessStatus,row.capsuleOmittedError);
       if(emitted.length){yield* flushUser();yield* emitted;}
     }
   }
@@ -882,8 +888,14 @@ export function* codexFromView(messages:Iterable<RecordValue>,cwd:string,session
       const output=images.length?content.map(block=>record(block)&&block.type==='image'?imageInput(block):
         {type:'input_text',text:record(block)&&block.type==='text'?String(block.text):JSON.stringify(block)}):
         content.map(block=>record(block)&&block.type==='text'?String(block.text):JSON.stringify(block)).join('\n');
-      yield {...row('response_item',{type:kind+'_output',call_id:id,output}),
-        ...(message.toolName==='exec_command'?processReceipt(message):{})};continue;
+      let annotation:RecordValue={};
+      if(message.toolName==='exec_command'){
+        annotation=processReceipt(message);
+        if(kind==='function_call'&&output==='[omitted]'&&message.isError===true&&
+          (!annotation.capsuleProcessStatus||record(annotation.capsuleProcessStatus)&&annotation.capsuleProcessStatus.state==='unknown'))
+          annotation={capsuleOmittedError:{version:1,callId:id}};
+      }
+      yield {...row('response_item',{type:kind+'_output',call_id:id,output}),...annotation};continue;
     }
     let texts:Json[]=[];
     function* flush(){if(texts.length){

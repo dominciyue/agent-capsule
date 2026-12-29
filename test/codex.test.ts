@@ -67,6 +67,16 @@ test('Codex malformed completion events cannot certify a zero via fallback, orde
   for(const result of results)expect(result.details.processStatus).toEqual({state:'unknown',source:'ambiguous-native-events'});
 });
 
+test('Codex indexes an invalid completion even when no other command has a valid exit',()=>{
+  for(const code of [null,'0',0.5,Number.MAX_SAFE_INTEGER+1]){
+    const output={...commandOutput('solo',commandFrame),capsuleProcessStatus:{version:1,callId:'solo',state:'exited',exitCode:0}};
+    for(const v of [output,commandOutput('solo',commandFrame)]){
+      const [r]=commandResults([meta(),commandCall('solo'),v,commandEnd('solo',code)]);
+      expect(r.details.processStatus).toEqual({state:'unknown',source:'ambiguous-native-events'});
+    }
+  }
+});
+
 test('Codex honors anchored headers, running sessions and explicit custom declarations',()=>{
   const frame=commandFrame+'quoted\nExit code: 4';
   const results=commandResults([meta(),commandCall('a'),commandOutput('a',frame),
@@ -98,6 +108,23 @@ test('Codex receipt metadata must match its call and can never outrank a native 
   const [native]=commandResults([meta(),commandCall('a'),output,commandEnd('a',0)]);
   expect(native.details.processStatus).toEqual({state:'exited',source:'codex-exec-command-end',exitCode:0});
   expect(native.isError).toBe(false);
+});
+
+test('Codex omitted failure annotations retain only the bound error bit and defer to process evidence',()=>{
+  const annotation={version:1,callId:'x'};
+  const omitted={...commandOutput('x','[omitted]'),capsuleOmittedError:annotation};
+  const read=(row:RecordValue,end?:RecordValue)=>commandResults([meta(),commandCall('x'),row,...(end?[end]:[])])[0];
+  expect(read(omitted)).toMatchObject({isError:true,details:{processStatus:{state:'unknown',source:'not-recorded'}}});
+  expect(read(commandOutput('x','[omitted]')).isError).toBe(false);
+  for(const extra of [{version:2},{callId:'other'},{code:0},{state:'exited'},{exitCode:17}]){
+    expect(read({...omitted,capsuleOmittedError:{...annotation,...extra}}).isError).toBe(false);
+  }
+  expect(read({...commandOutput('x','real output'),capsuleOmittedError:annotation}).isError).toBe(false);
+  expect(read(omitted,commandEnd('x',0))).toMatchObject({isError:false,details:{processStatus:{state:'exited',exitCode:0}}});
+  expect(read(omitted,commandEnd('x',null))).toMatchObject({isError:false,details:{processStatus:{state:'unknown'}}});
+  expect(read({...omitted,capsuleProcessStatus:{...annotation,state:'exited',exitCode:0}}).isError).toBe(false);
+  const [other]=commandResults([meta(),commandCall('x','read_file'),omitted]);
+  expect(other.isError).toBe(false);
 });
 
 test('Codex rejects malformed versions, sensitive state transitions and incomplete call lifecycles',()=>{

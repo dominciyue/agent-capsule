@@ -110,12 +110,18 @@ function shellStatus(harness:Harness,call:RecordValue,result:RecordValue,dialect
   return annotation?{state:'unknown',source:'dsh-text-only',terminalAnnotation:annotation[1]}:unknown();
 }
 
+// Codex has no native error flag on function_call_output. A retained
+// calls-only failure is independent from the unavailable numeric status.
+function codexError(status:Status,message:RecordValue){
+  return status.state==='exited'?status.exitCode!==0:status.source==='not-recorded'&&message.isError===true;
+}
+
 /** Keep the original content untouched. An unknown exit is not a successful exit. */
 export function codexResult(call:RecordValue,message:RecordValue,dialect:RecordValue|undefined,processCode:unknown):RecordValue {
   const status=shellStatus('codex',call,message,dialect,processCode);
   if(!status || status.source==='custom-tool')return message;
   const details=object(message.details)?message.details:{};
-  return {...message,isError:status.state==='exited'&&status.exitCode!==0,details:{...details,processStatus:status}};
+  return {...message,isError:codexError(status,message),details:{...details,processStatus:status}};
 }
 
 export function resultOutputBytes(message:RecordValue) {
@@ -130,7 +136,7 @@ export function foldResult(harness:Harness,call:RecordValue,message:RecordValue,
   if(status){
     details.processStatus=status;
     // Codex's native function_call_output has no isError bit.
-    if(harness==='codex')fields.isError=status.state==='exited'&&status.exitCode!==0;
+    if(harness==='codex')fields.isError=codexError(status,message);
     if(status.state==='exited'){
       details.exitCode=status.exitCode;
     }
