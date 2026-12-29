@@ -114,16 +114,17 @@ function history(samples:Example[],seed:number,shuffle:boolean){
   return tools([...rows,...late]);
 }
 
-export async function invariants(seed:number,size:number,osExits=false,receipts=false){
+export async function invariants(seed:number,size:number,osExits=false,receipts=false,batchSize=32){
   if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||!Number.isInteger(size)||size<12||size>1024)
     throw new Error('Use an unsigned 32-bit seed and 12..1024 samples');
+  if(!Number.isInteger(batchSize)||batchSize<1||batchSize>128)throw new Error('Use 1..128 results per session');
   const samples=receipts?generateReceipts(seed,size):generate(seed,size);
   if(osExits)samples.push(...measured());
   const counts={generated:size,measured:samples.length-size,batches:0,restores:0,resultChecks:0,failed:0};
   const failures:{job:string;kind:string;route:string;field:string;expected:unknown;observed:unknown}[]=[];
   await withProduct(current,async(root,api)=>{
-    for(let start=0;start<samples.length;start+=32){
-      const batch=samples.slice(start,start+32);
+    for(let start=0;start<samples.length;start+=batchSize){
+      const batch=samples.slice(start,start+batchSize);
       counts.batches++;
       const f=fixture(join(root,'batch'+start),api);
       const verify=(id:string,route:string,mode?:ProcessDisplay)=>{
@@ -186,20 +187,20 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
       }
     }
   });
-  return {seed,profile:receipts?'receipts':'native',counts,failures};
+  return {seed,batchSize,profile:receipts?'receipts':'native',counts,failures};
 }
 
 if(import.meta.main){
   try{
     const {values:v}=parseArgs({options:{seed:{type:'string',default:'20875'},size:{type:'string',default:'96'},
-      'os-exits':{type:'boolean'},receipts:{type:'boolean'},output:{type:'string'},help:{type:'boolean'}}});
-    if(v.help)console.log('bun run benchmark:ir:invariants [--seed UINT32] [--size 12..1024] [--os-exits] [--receipts] [--output NEW.json]');
+      'os-exits':{type:'boolean'},receipts:{type:'boolean'},'batch-size':{type:'string',default:'32'},output:{type:'string'},help:{type:'boolean'}}});
+    if(v.help)console.log('bun run benchmark:ir:invariants [--seed UINT32] [--size 12..1024] [--batch-size 1..128] [--os-exits] [--receipts] [--output NEW.json]');
     else{
       const evaluator=createHash('sha256').update(readFileSync(import.meta.path,'utf8').replaceAll('\r\n','\n')).digest('hex');
       const report={format:'capsule-ir-invariants/v1',environment:provenance(current),evaluator,
-        ...await invariants(Number(v.seed),Number(v.size),v['os-exits'],v.receipts)};
+        ...await invariants(Number(v.seed),Number(v.size),v['os-exits'],v.receipts,Number(v['batch-size']))};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
-      console.log(JSON.stringify({seed:report.seed,profile:report.profile,counts:report.counts,examples:report.failures.slice(0,5)},null,2));
+      console.log(JSON.stringify({seed:report.seed,profile:report.profile,batchSize:report.batchSize,counts:report.counts,examples:report.failures.slice(0,5)},null,2));
       if(report.counts.failed)process.exitCode=1;
     }
   }catch(e){console.error(e);process.exitCode=2;}

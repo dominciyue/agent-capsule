@@ -152,6 +152,8 @@ test('seeded status checks are reproducible and survive shuffled event order and
   expect(new Set(samples.map(s=>s.kind)).size).toBe(12);
   await expect(invariants(-1,12)).rejects.toThrow();
   await expect(invariants(12,1025)).rejects.toThrow();
+  await expect(invariants(12,12,false,false,0)).rejects.toThrow();
+  await expect(invariants(12,12,false,false,129)).rejects.toThrow();
   const {counts,failures}=await invariants(42,24);
   expect(failures).toEqual([]);
   expect(counts).toMatchObject({generated:24,measured:0,restores:24,resultChecks:624,failed:0});
@@ -162,9 +164,9 @@ test('historical receipts respect native evidence without re-rendering on a retu
   expect(samples).toEqual(generateReceipts(5873,24));
   expect(new Set(samples.map(s=>s.kind)).size).toBe(12);
   expect(new Set(samples.map(s=>s.id)).size).toBe(24);
-  const result=await invariants(5873,24,false,true);
+  const result=await invariants(5873,24,false,true,23);
   expect(result.failures).toEqual([]);
-  expect(result).toMatchObject({profile:'receipts',counts:{generated:24,restores:24,resultChecks:624,failed:0}});
+  expect(result).toMatchObject({profile:'receipts',batchSize:23,counts:{generated:24,batches:2,restores:48,resultChecks:624,failed:0}});
 },30_000);
 
 test('IR synthetic migrations and delta bundles introduce no new gaps',async()=>{
