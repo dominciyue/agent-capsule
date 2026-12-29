@@ -3,6 +3,9 @@ import {current} from '../benchmark/ir/product.ts';
 import {exercise,selection,withProduct} from '../benchmark/ir/run.ts';
 import {fixture,outcome,outcomes,parallel,targets,tools} from '../benchmark/ir/fixtures.ts';
 import {processDisplays} from '../src/process-status.ts';
+import {holdout,inspectCheckpoint,restoreCheckpoint} from '../benchmark/ir/live/holdout.ts';
+import {join} from 'node:path';
+import type {RecordValue} from '../src/types.ts';
 import {summary} from '../benchmark/ir/score.ts';
 
 test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
@@ -28,6 +31,21 @@ test('IR runner restores the previous home when a checkout cannot be loaded',asy
   await expect(exercise(import.meta.dir,['IR-007'])).rejects.toThrow();
   expect([process.env.HOME,process.env.CODEX_HOME,process.env.CAPSULE_HOME]).toEqual(before);
 });
+
+test('held-out histories keep ordered outputs and exact process states on every migration',async()=>{
+  await withProduct(current,async(root,api)=>{
+    for(const s of holdout)for(const target of targets)for(const mode of [undefined,...processDisplays]){
+      const f=fixture(join(root,s.id,target,mode??'default'),api);
+      const restored=restoreCheckpoint(f,s,target,mode);
+      const rows=f.view(f.capture(target,restored.recovery.workspace,restored.recovery.session));
+      const commands=rows.filter(m=>m.role==='assistant').flatMap(m=>Array.isArray(m.content)?
+        (m.content as RecordValue[]).filter(b=>b.type==='toolCall').map(b=>String((b.arguments as RecordValue).command)):[]);
+      const entries=rows.filter(m=>m.role==='toolResult').map((m,i)=>({command:commands[i],output:outcome(m).text}));
+      const inspection=inspectCheckpoint(s,restored,entries);
+      expect({id:s.id,target,mode,gaps:inspection.gaps}).toEqual({id:s.id,target,mode,gaps:[]});
+    }
+  });
+},90_000);
 
 test('experimental displays preserve both child outcomes across save, load and another handoff',async()=>{
   await withProduct(current,async(root,api)=>{
