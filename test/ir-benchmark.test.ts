@@ -7,7 +7,7 @@ import {holdout,inspectCheckpoint,restoreCheckpoint} from '../benchmark/ir/live/
 import {join} from 'node:path';
 import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
-import {generate,invariants} from '../benchmark/ir/invariants.ts';
+import {generate,generateReceipts,invariants} from '../benchmark/ir/invariants.ts';
 import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
 import {branches} from '../benchmark/ir/branches.ts';
 import {boundary} from '../benchmark/ir/checkpoints.ts';
@@ -155,6 +155,16 @@ test('seeded status checks are reproducible and survive shuffled event order and
   const {counts,failures}=await invariants(42,24);
   expect(failures).toEqual([]);
   expect(counts).toMatchObject({generated:24,measured:0,restores:24,resultChecks:624,failed:0});
+},30_000);
+
+test('historical receipts respect native evidence without re-rendering on a return trip',async()=>{
+  const samples=generateReceipts(5873,24);
+  expect(samples).toEqual(generateReceipts(5873,24));
+  expect(new Set(samples.map(s=>s.kind)).size).toBe(12);
+  expect(new Set(samples.map(s=>s.id)).size).toBe(24);
+  const result=await invariants(5873,24,false,true);
+  expect(result.failures).toEqual([]);
+  expect(result).toMatchObject({profile:'receipts',counts:{generated:24,restores:24,resultChecks:624,failed:0}});
 },30_000);
 
 test('IR synthetic migrations and delta bundles introduce no new gaps',async()=>{
