@@ -1,12 +1,15 @@
 import {execFileSync} from 'node:child_process';
 import {afterEach,expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
-import {dirname,join} from 'node:path';
+import {dirname,join,posix} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Store,saveFromImage,saveCaptureRecords,load,type RecordValue} from '../src/index.ts';
 import {treePaths} from '../src/inspect.ts';
 import {chatModes,fileModes,pathModes,saveSettings,skillModes} from '../src/save-options.ts';
 
+// A reachable graph contains raw workspace files and JSON transcript
+// objects. Windows separators in the latter are escaped on disk.
+const containsPath=(graph:string,path:string)=>graph.includes(path)||graph.includes(JSON.stringify(path).slice(1,-1));
 const clean:(()=>void)[]=[];
 afterEach(()=>{for(const release of clean.splice(0))release();});
 function fixture(){
@@ -80,7 +83,7 @@ test('text and calls physically remove hidden data from both planes, with paired
   const calls=snapshot('calls');
   for(const result of [text,calls]){
     for(const term of ['RAW-TRACE','RAW-OUTPUT','HIDDEN-THOUGHT','PRIVATE-PROMPT'])expect(result.text).not.toContain(term);
-    expect(result.text).toContain(workspace);
+    expect(containsPath(result.text,workspace)).toBe(true);
     expect(result.text).toContain('First answer');
   }
   expect(text.text).not.toContain('toolCall');
@@ -111,9 +114,9 @@ test('text and calls physically remove hidden data from both planes, with paired
 
 test('share defaults, path modes, turn windows and offline derivation keep the original graph detached',()=>{
   const {store,save,workspace,home,capture,put,paths}=fixture();
-  const unknown=join(String.fromCharCode(47),'Users','fixture','personal');
+  const unknown=posix.join(String.fromCharCode(47),'Users','fixture','personal');
   put(join(workspace,'src/extra'),workspace+' '+home+' '+unknown);
-  const custom=join(String.fromCharCode(47),'volume','fixture','private');
+  const custom=posix.join(String.fromCharCode(47),'volume','fixture','private');
   const url='https://example.invalid/path/to/docs';
   capture.messages[0].content+=' '+unknown+' '+custom+' '+url;
   const original=save({workspace:'all',skills:'auto'});
@@ -131,7 +134,7 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   const shared=derive({});
   expect(shared.image.content).toMatchObject({chat:'text',paths:'remap',skills:'auto'});
   expect(shared.image.workspaceMode).toBe('none');
-  expect(shared.text).not.toContain(home);
+  expect(containsPath(shared.text,home)).toBe(false);
   // The included code file stays byte-faithful. Only the default shared chat
   // masks personal paths. The final audit still needs to review the file.
   expect(shared.text).toContain(unknown);
@@ -145,11 +148,11 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   expect(masked.text).not.toContain(unknown);
   expect(masked.text).not.toContain(custom);
   expect(masked.text).toContain(url);
-  expect(masked.text).not.toContain(home);
+  expect(containsPath(masked.text,home)).toBe(false);
   expect(masked.text).toContain('RAW-OUTPUT');
   expect(paths(masked.image.resources)).not.toContain('skills/seen/demo');
   const subset=derive({paths:'keep',chat:'calls',skills:'none',turns:'2'});
-  expect(subset.text).toContain(workspace);
+  expect(containsPath(subset.text,workspace)).toBe(true);
   expect(subset.text).not.toContain('First answer');
   expect(subset.text).toContain('Second answer');
   expect(subset.image.resources).toBeUndefined();
@@ -237,7 +240,7 @@ test('a second derivation can remap known home paths after a keep projection',()
     const source=store.putJson(save({chat,workspace:'none',skills:'none',paths:'keep'}));
     const derived=saveFromImage(store,source,saveSettings({share:true,chat}));
     const data=[...store.reachable(derived.image)].map(id=>store.get(id).toString()).join('\n');
-    expect(data.includes(home)).toBe(false);
+    expect(containsPath(data,home)).toBe(false);
     expect(data).toContain('First answer');
   }
 });
@@ -246,7 +249,7 @@ test('all 108 share overrides select the four dimensions independently on an off
   const {store,save,paths,workspace,home,capture,put}=fixture();
   put(join(workspace,'unreferenced'),'unreferenced');
   execFileSync('git',['init','-q'],{cwd:workspace,env:{PATH:process.env.PATH,HOME:home,GIT_CONFIG_NOSYSTEM:'1'}});
-  const unknown=join(String.fromCharCode(47),'volume','mock','private');
+  const unknown=posix.join(String.fromCharCode(47),'volume','mock','private');
   capture.messages[0].content+=' '+unknown;
   const source=store.putJson(save({workspace:'git',skills:'auto'}));
   rmSync(home,{recursive:true});
@@ -263,7 +266,7 @@ test('all 108 share overrides select the four dimensions independently on an off
     expect(data.includes('[omitted]')).toBe(chat==='calls');
     expect(data.includes('toolCall')).toBe(chat!=='text');
     expect(data.includes(unknown)).toBe(path!=='mask');
-    expect(data.includes(home)).toBe(path==='keep');
+    expect(containsPath(data,home)).toBe(path==='keep');
     expect(!!image.git).toBe(mode==='git');
     const expected=['src/extra'];
     if(mode!=='none')expected.push('src/used');
