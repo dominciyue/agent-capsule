@@ -33,7 +33,8 @@ test('Desktop shell and opaque plugin activity survive as matched native blocks'
   for(const target of ['dsh','pi','claude'] as const){
     for(const name of ['exec','js','js_repl']){
       const changes:string[]=[];
-      const rows=[...rewriteToolMessages([wrap(code,name),output(raw),message('Done.')],'codex',target,'/target',changes,{sourceCwd:'/source',pathMappings:[['/source','/target']]})];
+      const rows=[...rewriteToolMessages([wrap(code,name),output(raw),message('Done.')],'codex',target,'/target',changes,
+        {sourceCwd:'/source',pathMappings:[['/source','/target']],availableTargetTools:target==='dsh'?['bash']:undefined})];
       const [block]=rows[0].content as RecordValue[];
       expect(block.type).toBe('toolCall');expect(block.name).toBe(target==='claude'?'Bash':'bash');
       expect(JSON.stringify(block.arguments)).toContain('printf hello');
@@ -62,9 +63,17 @@ test('code-mode chunks keep a unique exit code regardless of output ordering',()
   expect(status([plain])).toEqual({state:'unknown',source:'codex-desktop'});
 });
 
+test('a PowerShell-only DSH keeps the Desktop invocation and does not invent a Bash result',()=>{
+  const script='text(await '+one+');',raw=frame('only data',3);
+  const rows=[...rewriteToolMessages([wrap(script),output(raw)],'codex','dsh','/work',[],{availableTargetTools:['pwsh']})];
+  expect(rows[0].content).toEqual([{type:'toolCall',id:'trace',name:'exec',arguments:{input:script}}]);
+  expect(rows[1]).toMatchObject({role:'toolResult',toolName:'exec',toolCallId:'trace',content:[{type:'text',text:raw}]});
+  expect(rows[1].details).toBeUndefined();
+});
+
 test('compound calls have distinct paired results and ambiguous output stays archived',()=>{
   const code='text(await Promise.all(['+one+','+two+']));';
-  const events=[...rewriteToolMessages([wrap(code),output('['+frame('first')+','+frame('second',3)+']')],'codex','dsh','/work',[],{})];
+  const events=[...rewriteToolMessages([wrap(code),output('['+frame('first')+','+frame('second',3)+']')],'codex','dsh','/work',[],{availableTargetTools:['bash']})];
   const [a,b]=events[0].content as RecordValue[];
   expect(a.id).not.toBe(b.id);
   expect(events[1]).toMatchObject({toolCallId:a.id,isError:false,content:[{type:'text',text:'first'}]});
