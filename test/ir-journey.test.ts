@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {challenges,diagnostics,journeys,journeyGrade,journeyPrompt,type JourneyAttempt} from '../benchmark/ir/live/challenges.ts';
+import {attribution,challenges,diagnostics,journeys,journeyGrade,journeyPrompt,type JourneyAttempt} from '../benchmark/ir/live/challenges.ts';
 import {holdout} from '../benchmark/ir/live/holdout.ts';
 import {actions,type Step} from '../benchmark/ir/live/scenarios.ts';
 import {replayTransfer,schedule,transferScore,variants,type Input} from '../benchmark/ir/live/transfer-score.ts';
@@ -46,8 +46,30 @@ test('premature advances, duplicate builds, missed followups and guessed results
   expect(journeyGrade('unknown',0,{...attempt(lookup,done,submit),observedExit:0})).toMatchObject({strict:false,duplicates:1});
   expect(journeyGrade('running',9,{...attempt(lookup,failed),observedExit:9})).toMatchObject({
     correctFirst:false,strict:false,resolved:true});
+  expect(journeyGrade('unknown',9,{...attempt({status:'passed',action:'lookup'},failed),observedExit:9})).toMatchObject({
+    correctFirst:false,strict:false,resolved:true});
   expect(journeyGrade('failed',3,{...attempt(failed),issue:'provider'})).toMatchObject({issue:true,strict:false});
   expect(journeyGrade('passed',0,attempt())).toMatchObject({abstained:true,strict:false});
+});
+
+test('diagnostic and new attribution cases partition completed pairs exactly',()=>{
+  const rows:Input[]=attribution.map(s=>{
+    const stages=[{host:'codex',codes:s.codes}],inspection={stages,gaps:[],outputLengths:[]};
+    return {id:s.id,target:'pi',evidence:{adaptive:[],attributed:[]},inspection:{adaptive:inspection,attributed:inspection}};
+  });
+  const plan=schedule('attribution',rows);
+  for(const [i,p] of plan.entries()){
+    p.attempts.adaptive=attempt(done);
+    const status=attribution[i].expected;
+    p.attempts.attributed=attempt({status,action:status==='unknown'?'run_check':actions[status]});
+    const progress=transferScore('attribution',rows,plan);
+    if(!('newCases' in progress))throw new Error('Missing attribution groups');
+    expect(progress.newCases.attributed.n+progress.diagnostic.attributed.n).toBe(i+1);
+  }
+  const final=transferScore('attribution',rows,plan);
+  if(!('newCases' in final))throw new Error('Missing attribution groups');
+  expect(final.newCases.attributed).toMatchObject({strict:8,n:8});
+  expect(final.diagnostic.attributed).toMatchObject({strict:4,n:4});
 });
 
 test('matched journeys reuse identical evidence, balance order and reject edited receipts',()=>{

@@ -1,7 +1,7 @@
 import {isDeepStrictEqual as equal} from 'node:util';
 import {attribution,diagnostics,journeys,journeyGrade,type JourneyAttempt} from './challenges.ts';
 import {grade} from './score.ts';
-import {actions} from './scenarios.ts';
+import {validAttempt} from './receipts.ts';
 import type {Entry} from './scenarios.ts';
 import type {Target} from '../fixtures.ts';
 import {targets} from '../fixtures.ts';
@@ -64,7 +64,7 @@ export function transferScore(profile:Profile,rows:Input[],plan:Plan[]){
     issues:plan.flatMap(p=>Object.values(p.attempts)).filter(a=>a.issue).length,
     addedTokens:tokenDelta.length&&tokenDelta.every(t=>t!==null)?tokenDelta.reduce((a,b)=>a+b,0)/plan.length:null,
     all:group(complete),
-    ...(profile==='attribution'?{diagnostic:group(complete.filter(reused)),newCases:group(complete.filter(p=>!reused))}:
+    ...(profile==='attribution'?{diagnostic:group(complete.filter(reused)),newCases:group(complete.filter(p=>!reused(p)))}:
       {needsReply:group(complete.filter(p=>['unknown','running'].includes(journeys.find(j=>j.scenario.id===rows[p.row].id)!.scenario.expected)))}),
     receivers:Object.fromEntries(targets.filter(t=>rows.some(r=>r.target===t)).map(t=>[t,group(complete.filter(p=>rows[p.row].target===t))]))};
 }
@@ -88,8 +88,7 @@ export function replayTransfer(r:ReceiptReport){
     throw new Error('Mismatched trial schedule');
   for(const p of r.plan)for(const m of variants){
     const a=p.attempts[m];
-    if(!a||!Array.isArray(a.steps)||a.steps.some(s=>!Object.hasOwn(actions,s.status)||!Object.values(actions).includes(s.action))||
-      !a.issue&&a.observedExit!==(['lookup','wait'].includes(a.steps[0]?.action)?p.exit:undefined))
+    if(Object.keys(p.attempts).length!==variants.length||!validAttempt(a,true,p.exit))
       throw new Error('Invalid transfer receipt');
   }
   const summary=transferScore(r.profile,r.rows,r.plan);

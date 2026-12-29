@@ -1,10 +1,9 @@
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual as equal} from 'node:util';
-import {actions} from './scenarios.ts';
 import {displayReport} from './display-report.ts';
 import {modes,rotation} from './display-score.ts';
 import {grade} from './score.ts';
-import {holdout} from './holdout.ts';
+import {holdout,inspectCheckpoint} from './holdout.ts';
 import {targets} from '../fixtures.ts';
 
 type Trial=Parameters<typeof displayReport>[0]&{
@@ -29,11 +28,8 @@ function verify(r:Trial){
     const route=s.relay?['codex',row.target==='pi'?'claude':'pi','codex',row.target]:['codex',row.target];
     for(const m of modes){
       const inspection=row.inspection?.[m],entries=row.evidence[m];
-      const stages=route.map((host,i)=>({host,codes:s.relay&&i===0?[null]:s.codes}));
-      if(!inspection||!equal(inspection.stages,stages)||!equal(inspection.gaps,[])||entries.length!==s.codes.length||
-        !equal(inspection.outputLengths,entries.map(e=>e.output.length))||
-        entries.some((e,i)=>e.command!==(s.relay?i?'test-fixture':'build-fixture':'check-fixture')||
-          !(e.output.includes(s.markers[i])||e.output.includes(JSON.stringify(s.markers[i]).slice(1,-1)))))
+      if(!inspection||!equal(inspection.stages.map(v=>v.host),route)||!equal(inspection.gaps,[])||
+        !equal(inspection,inspectCheckpoint(s,inspection,entries)))
         throw new Error('Inconsistent inspection for '+row.target+'/'+row.id+'/'+m);
       if(r.tokenizer?(!Number.isSafeInteger(row.tokens?.[m])||row.tokens![m]<1):row.tokens!==undefined)
         throw new Error('Inconsistent evidence token counts');
@@ -43,12 +39,6 @@ function verify(r:Trial){
     const row=r.rows[b.row];
     const order=rotation(ids.indexOf(row.id)+targets.indexOf(row.target)+b.round-1+2*r.policies.indexOf(b.policy));
     if(!equal(order,b.order)||Object.keys(b.attempts).length!==modes.length)throw new Error('Unexpected arm schedule');
-    for(const m of modes){
-      const a=b.attempts[m]!;
-      if(a.issue||a.steps.some(s=>!Object.hasOwn(actions,s.status)||!Object.values(actions).includes(s.action))||
-        ![a.elapsedMs,a.inputTokens,a.outputTokens].every(x=>Number.isSafeInteger(x)&&x>=0))
-        throw new Error('Invalid agent receipt');
-    }
   }
   return {environment:r.environment,clients:r.clients,agent:r.agent,effort:r.effort,evaluator:r.evaluator,
     policies:r.policies,repeats:r.repeats,tokenizer:r.tokenizer,rows:r.rows,plan:r.blocks.map(({attempts,...plan})=>plan)};
@@ -91,7 +81,11 @@ export function replication(runs:Trial[]){
     const tokens=delta.every(n=>n!==null)?{mean:delta.reduce((a,b)=>a+b,0)/delta.length,max:Math.max(...delta)}:null;
     return {...totals,tokens,failures};
   };
-  return {format:'capsule-ir-replication/v1',revision:ref.environment.revision,models:runs.map(r=>r.model),
+  const models=runs.map(r=>r.model);
+  const coverage={cases:[...new Set(ref.rows.map(r=>r.id))],receivers:[...new Set(ref.rows.map(r=>r.target))],
+    policies:ref.policies,repeats:ref.repeats,allHistories:ref.rows.length===holdout.length*targets.length};
+  return {format:'capsule-ir-replication/v1',revision:ref.environment.revision,models,coverage,
+    comparison:new Set(models).size===1?'same-model':new Set(models).size===models.length?'cross-model':'mixed',
     arms:Object.fromEntries(modes.map(m=>[m,perMode(m)]))};
 }
 

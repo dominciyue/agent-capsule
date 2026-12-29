@@ -4,6 +4,7 @@ import {modes,summarizeDisplays,type Surface,type Block} from './display-score.t
 import {grade} from './score.ts';
 import {scenarios,type Policy} from './scenarios.ts';
 import {holdout} from './holdout.ts';
+import {validAttempt} from './receipts.ts';
 
 type Report={format:string;suite?:string;state:string;mode:string;policies:Policy[];repeats:number;
   rows:Surface[];blocks:Block[];summary:ReturnType<typeof summarizeDisplays>};
@@ -15,7 +16,7 @@ export function displayReport(report:Report){
   if(!['pilot','holdout'].includes(report.suite??'pilot'))throw new Error('Unknown display suite');
   const suite=report.suite==='holdout'?holdout:scenarios;
   if(report.format!=='capsule-ir-display/v1'||report.state!=='complete'||report.mode!=='live'||
-    !rows.length||!policies.length||!Number.isInteger(repeats)||repeats<1||
+    !rows.length||!policies.length||new Set(policies).size!==policies.length||!Number.isInteger(repeats)||repeats<1||repeats>5||
     blocks.length!==rows.length*policies.length*repeats)throw new Error('Expected a complete live display report');
   const keys=new Set<string>();
   for(const row of rows){
@@ -30,7 +31,8 @@ export function displayReport(report:Report){
     const key=[b.row,b.round,b.policy].join('/');
     if(seen.has(key)||!Number.isInteger(b.row)||!rows[b.row]||!Number.isInteger(b.round)||b.round<1||b.round>repeats||
       !policies.includes(b.policy)||!['lookup','outage'].includes(b.policy)||b.order.length!==modes.length||
-      !modes.every(m=>b.order.includes(m)&&Array.isArray(b.attempts[m]?.steps)))throw new Error('Invalid or duplicate block');
+      Object.keys(b.attempts).length!==modes.length||
+      !modes.every(m=>b.order.includes(m)&&validAttempt(b.attempts[m],report.suite==='holdout')))throw new Error('Invalid or duplicate block');
     seen.add(key);
   }
   const summary=summarizeDisplays(rows,blocks);

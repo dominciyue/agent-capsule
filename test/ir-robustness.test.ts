@@ -59,6 +59,8 @@ function trial(model:string,success=true):Parameters<typeof replication>[0][numb
 test('replication distinguishes agreement, paired gains and safety hazards',()=>{
   const a=trial('a'),b=trial('b');
   const same=replication([a,b]).arms;
+  expect(replication([a,b])).toMatchObject({comparison:'cross-model',coverage:{allHistories:false}});
+  expect(replication([a,{...a,started:'2026-01-01T01:00:00Z'}]).comparison).toBe('same-model');
   expect(same.adaptive).toMatchObject({correct:2,gains:2,consistentGains:1,alwaysCorrect:1,disagreed:0,tokens:null});
   expect(same.control).toMatchObject({correct:0,unsafe:2,disagreed:0});
   const mixed=replication([a,trial('c',false)]).arms;
@@ -82,4 +84,7 @@ test('replication refuses duplicate, incomplete, unpaired and inconsistent obser
   const badOrder=trial('e');
   badOrder.blocks[0].order=rotation(1);
   expect(()=>replication([a,badOrder])).toThrow();
+  const badUsage=trial('f');
+  badUsage.blocks[0].attempts.control!.inputTokens=-1;
+  expect(()=>replication([a,badUsage])).toThrow();
 });
