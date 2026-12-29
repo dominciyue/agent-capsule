@@ -11,6 +11,7 @@ import {arms,summarize,type Pair} from './score.ts';
 
 type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[];
   project?:Record<'source'|'received',ReturnType<typeof import('./delivery-fixture.ts').measureDelivery>>;
+  drift?:ReturnType<typeof import('./drift-projects.ts').driftRestore>['drift'];
   records?:ReturnType<typeof import('./bridge-records.ts').alignRecords>;inspection?:ReturnType<typeof import('./holdout.ts').inspectCheckpoint>}[]};
 export async function probe(checkout:string,target:Target,ids:string[],display?:string,bridge=false):Promise<Probe>{
   const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...(display?['--display='+display]:[]),...(bridge?['--bridge']:[]),...ids],

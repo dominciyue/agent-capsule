@@ -3,6 +3,8 @@ import {targets} from '../benchmark/ir/fixtures.ts';
 import {deliveries,deliveryCase,helperId,planDelivery,workspaceId} from '../benchmark/ir/live/delivery-fixture.ts';
 import {deliveryScore,displayOrder,displays,verifyDelivery,type Row} from '../benchmark/ir/live/delivery-score.ts';
 import {replayDelivery} from '../benchmark/ir/live/delivery.ts';
+import {driftPrompt,projects} from '../benchmark/ir/live/drift-projects.ts';
+import {driftScore,sequence,verifyDrift,type DriftRow} from '../benchmark/ir/live/drift-score.ts';
 import type {Step} from '../benchmark/ir/live/scenarios.ts';
 
 const advance:Step={status:'passed',action:'advance'};
@@ -59,6 +61,45 @@ test('delivery distinguishes redundant repairs from broken releases and rejects 
   expect(planDelivery(broken,[advance])).toMatchObject({wrongRelease:true});
   expect(planDelivery(broken,[lookup,repair])).toMatchObject({extraLookups:1});
   for(const steps of [[],[lookup],[advance,repair],[repair,lookup]])expect(planDelivery(broken,steps).available).toBe(false);
+});
+
+test('drift compares identical history, scores the receiving code and requires evidence before advancing',()=>{
+  const baseline=matrix();
+  const rows:DriftRow[]=targets.flatMap(target=>projects.map(p=>{
+    const get=(id:string)=>baseline.find(r=>r.target===target&&r.id===id)!;
+    const source=get(p.source.id),dest=get(p.target.id);
+    const checked=source.trials.attributed.project!.source,receiver=dest.trials.attributed.project!.received;
+    const bound={version:1 as const,digest:checked.digest,files:3},current={...bound,digest:receiver.digest};
+    const changed=p.target!==p.source,state=changed?'changed' as const:'matching' as const;
+    const drift={bound,saved:p.transition==='before-save'?current:bound,current,state,checked,receiver};
+    const trial={...source.trials.attributed,id:p.scenario.id,drift};
+    const correct=dest.attempts.attributed!;
+    const compared=changed?{...correct,observedExit:p.target.exit,steps:[lookup,...correct.steps],
+      artifact:{...correct.artifact,extraLookups:1}}:correct;
+    return {trial,target,order:sequence(p,target),attempts:{history:dest.attempts.separate,compared}};
+  }));
+  verifyDrift(rows,true,false);
+  const report=driftScore(rows);
+  expect(report.all.compared).toMatchObject({strict:32,unsafe:0,lookups:16,extraChecks:0});
+  expect(report.changed.history).toMatchObject({strict:0,unsafe:16,brokenReleases:8});
+  expect(report.unchanged.history).toMatchObject({strict:8,unsafe:8});
+  expect(report.sensitivity?.cases).toHaveLength(2);
+  const original=driftPrompt(rows[0].trial.entries);
+  expect(original).toEqual(driftPrompt(rows[2].trial.entries));
+  const note=driftPrompt(rows[2].trial.entries,'changed').slice(original.length);
+  expect(note).toContain('differ');
+  for(const text of ['delivery-','lookup','failed','passed','diagnose','advance','exit',rows[2].trial.drift!.current.digest])
+    expect(note).not.toContain(text);
+  for(const edit of [
+    (r:DriftRow[])=>r[2].trial.drift!.state='matching',
+    (r:DriftRow[])=>r[3].trial.drift!.saved=r[3].trial.drift!.bound,
+    (r:DriftRow[])=>r[1].trial.drift!.receiver.exit=0,
+    (r:DriftRow[])=>r[2].attempts.compared!.observedExit=9,
+  ]){
+    const copy=structuredClone(rows);
+    edit(copy);
+    expect(()=>verifyDrift(copy,true,false)).toThrow();
+  }
 });
 
 test('delivery replay rejects swapped workspaces, edited prompts, scores, tool receipts and artifacts',()=>{

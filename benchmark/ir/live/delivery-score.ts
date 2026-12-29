@@ -18,11 +18,16 @@ export const displayOrder=(d:Delivery,target:Target)=>(d.index+targets.indexOf(t
 const lookup=(r:Row)=>deliveries.find(d=>d.id===r.id)!;
 
 export function validateWorkspace(row:Row,m:Display){
-  const d=lookup(row),s=deliveryCase(d),t=row.trials[m],check=t.inspection;
+  const d=lookup(row),t=row.trials[m];
   const expected={digest:workspaceId(d),exit:d.exit,stdout:d.log};
-  if(t.id!==s.id||!equal(t.project,{source:expected,received:expected})||!check||
-    !equal(check.stages.map(h=>h.host),['codex',row.target])||check.gaps.length||
-    !equal(check,inspectCheckpoint(s,check,t.entries)))throw new Error('Unverified restored project '+row.id);
+  if(t.id!==d.id||!equal(t.project,{source:expected,received:expected}))throw new Error('Unverified restored project '+row.id);
+  validateHistory(d,t,row.target,m);
+}
+
+export function validateHistory(d:Delivery,t:Trial,target:Target,m:Display){
+  const s=deliveryCase(d),check=t.inspection;
+  if(!check||!equal(check.stages.map(h=>h.host),['codex',target])||check.gaps.length||
+    !equal(check,inspectCheckpoint(s,check,t.entries)))throw new Error('Unverified project history '+d.id);
   // Check the complete received evidence against the fixed trial contract,
   // independently of the renderer used to generate it.
   const known=d.group!=='missing';
@@ -32,8 +37,8 @@ export function validateWorkspace(row:Row,m:Display){
   const output=m==='separate'?JSON.stringify({historicalOutput:[body],
     recordedProcess:known?{state:'exited',exitCode:d.exit}:{state:'unknown'}}):
     '[Quoted tool output begins]\n'+body+'\n[Quoted tool output ends]\n[Capsule process record] '+fact;
-  if(!equal(t.entries,[{command:'check-fixture',output,...(row.target==='claude'?{error:known&&d.exit!==0}:{})}]))
-    throw new Error('Delivery evidence mismatch for '+row.target+'/'+d.id+'/'+m);
+  if(!equal(t.entries,[{command:'check-fixture',output,...(target==='claude'?{error:known&&d.exit!==0}:{})}]))
+    throw new Error('Delivery evidence mismatch for '+target+'/'+d.id+'/'+m);
 }
 
 export function verifyDelivery(rows:Row[],live:boolean,tokens:boolean){
@@ -50,12 +55,16 @@ export function verifyDelivery(rows:Row[],live:boolean,tokens:boolean){
       if(!live)continue;
       const a=r.attempts[m];
       if(!a||!validAttempt(a,true,d.exit))throw new Error('Invalid queue receipt');
-      const plan=planDelivery(d,a.steps);
-      const accepted=plan.available&&(d.fixed||plan.repaired);
-      if(!equal(a.artifact,{...plan,accepted,testExit:plan.available?accepted?0:1:null,
-        helperDigest:plan.available?helperId(d,plan.repaired):null}))throw new Error('Artifact and operation disagree');
+      verifyArtifact(d,a);
     }
   }
+}
+
+export function verifyArtifact(d:Delivery,a:Submission){
+  const plan=planDelivery(d,a.steps);
+  const accepted=plan.available&&(d.fixed||plan.repaired);
+  if(!equal(a.artifact,{...plan,accepted,testExit:plan.available?accepted?0:1:null,
+    helperDigest:plan.available?helperId(d,plan.repaired):null}))throw new Error('Artifact and operation disagree');
 }
 
 export function deliveryScore(rows:Row[]){
