@@ -48,8 +48,9 @@ export async function resumeWire(root:string,target:Target,r:{workspace:string;s
   return readWire(await resumeMessages(root,target,r,forbidden),extended);
 }
 
+export type WireMessages=Parameters<typeof readWire>[0];
 export async function resumeMessages(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},
-  forbidden:readonly string[]=[],prompt=followup):Promise<Parameters<typeof readWire>[0]>{
+  forbidden:readonly string[]=[],prompt=followup,probe?:{window?:number;observe?:(messages:WireMessages)=>void}):Promise<WireMessages>{
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -71,7 +72,7 @@ export async function resumeMessages(root:string,target:Target,r:{workspace:stri
     let cmd:string[];
     if(target==='pi'){
       writeFileSync(join(pi,'models.json'),JSON.stringify({providers:{probe:{baseUrl:url+'/v1',api:'openai-completions',
-        apiKey:'loopback-test-only',models:[{id:'ir-probe',name:'IR Probe',reasoning:false,input:['text'],contextWindow:128000,maxTokens:512}]}}}));
+        apiKey:'loopback-test-only',models:[{id:'ir-probe',name:'IR Probe',reasoning:false,input:['text'],contextWindow:probe?.window??128000,maxTokens:512}]}}}));
       const cli=process.env.CAPSULE_IR_PI_CLI??'pi';
       cmd=[...(/\.m?js$/.test(cli)?['node',cli]:[cli]),'-p','--session',r.session,'--model','probe/ir-probe','--no-tools',
         '--no-extensions','--no-mcp','--no-skills','--no-prompt-templates','--no-themes','--no-context-files',prompt];
@@ -97,6 +98,7 @@ export async function resumeMessages(root:string,target:Target,r:{workspace:stri
         if(forbidden.some(s=>payload.includes(s)))throw new Error('Excluded fragment in provider request');
       }
     }
+    if(probe?.observe)for(const request of requests)probe.observe(request.messages);
     return matching[0].messages;
   }finally{server.stop(true);}
 }
