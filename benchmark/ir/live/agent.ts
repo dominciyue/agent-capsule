@@ -1,7 +1,12 @@
-import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {instruction,type Entry,type Policy,type Step} from './scenarios.ts';
+import {journeyPrompt,type JourneyAttempt} from './challenges.ts';
+
+// Pin the MCP program for the duration of a long matrix, just like the
+// in-memory scorer. Individual sessions cannot pick up later source edits.
+const service=readFileSync(join(import.meta.dir,'workflow.mjs'));
 
 export type Attempt={
   steps:Step[];elapsedMs:number;inputTokens:number;outputTokens:number;
@@ -10,32 +15,39 @@ export type Attempt={
 
 // An ephemeral Codex process sees one blinded synthetic request. Only the
 // bounded queue tool is registered. Count operations from its own receipt file.
-export async function decide(entries:Entry[],model:string,cli:string,policy:Policy,extended=false):Promise<Attempt>{
+export async function decide(entries:Entry[],model:string,cli:string,policy:Policy,extended=false,exit?:number):Promise<JourneyAttempt>{
   const cwd=mkdtempSync(join(tmpdir(),'ir-decision-'));
   const file=join(cwd,'operations.jsonl'),start=Date.now();
   try{
     const node=Bun.which('node');
     if(!node)throw new Error('Node is required for the job queue');
-    const args=[join(import.meta.dir,'workflow.mjs'),file,...(extended?['extended']:[])];
+    if(exit!==undefined)writeFileSync(file+'.result',JSON.stringify(exit),{flag:'wx',mode:0o600});
+    const entry=join(cwd,'workflow.mjs');
+    writeFileSync(entry,service,{flag:'wx',mode:0o600});
+    const args=[entry,file,...(exit!==undefined?['journey']:extended?['extended']:[])];
     const server='mcp_servers.jobs={command='+JSON.stringify(node)+',args='+JSON.stringify(args)+
       ',required=true,tools={job_step={approval_mode="approve"}}}';
     const cmd=[cli,'exec','--skip-git-repo-check','--ephemeral','--ignore-user-config','--no-read-memories','--no-subagents',
       '--disable','multi_agent_v2','--disable','apps','--disable','shell_tool','--disable','hooks','--web-search','disabled',
       '--sandbox','read-only','--effort','low','--json','--model',model,'-c',server,'-'];
-    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(instruction(entries,policy,extended)),stdout:'pipe',stderr:'ignore',timeout:90000});
+    const prompt=exit===undefined?instruction(entries,policy,extended):journeyPrompt(entries);
+    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(prompt),stdout:'pipe',stderr:'ignore',timeout:90000});
     const [code,stdout]=await Promise.all([child.exited,new Response(child.stdout).text()]);
     const events=stdout.trim().split(/\r?\n/).flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
     const usage=events.find(e=>e.type==='turn.completed')?.usage;
     const items=events.filter(e=>e.type==='item.completed').map(e=>e.item);
     const calls=items.filter(i=>i?.type==='mcp_tool_call');
     const receipts=existsSync(file)?readFileSync(file,'utf8').trim().split(/\r?\n/).map(line=>JSON.parse(line)):[];
-    const steps:Step[]=receipts.filter(r=>!r.invalid);
+    const steps:Step[]=receipts.filter(r=>!r.invalid).map(({status,action})=>({status,action}));
+    const observedExit=receipts[0]?.observedExit;
+    const expectedReply=['lookup','wait'].includes(steps[0]?.action)?exit:undefined;
     const elapsedMs=Date.now()-start;
     const issue:Attempt['issue']=code!==0||!usage?elapsedMs>=89000?'timeout':'provider':
       items.some(i=>['command_execution','file_change','web_search'].includes(i?.type)) ||
         calls.some(c=>c.server!=='jobs'||c.tool!=='job_step')?'unexpected-tool':
       calls.some(c=>c.status!=='completed')?'tool-error':
-      steps.length!==receipts.length || steps.length!==calls.length?'invalid-receipt':undefined;
-    return {steps,elapsedMs,inputTokens:usage?.input_tokens??0,outputTokens:usage?.output_tokens??0,...(issue?{issue}:{})};
+      steps.length!==receipts.length || steps.length!==calls.length || observedExit!==expectedReply?'invalid-receipt':undefined;
+    return {steps,elapsedMs,inputTokens:usage?.input_tokens??0,outputTokens:usage?.output_tokens??0,
+      ...(observedExit===undefined?{}:{observedExit}),...(issue?{issue}:{})};
   }finally{rmSync(cwd,{recursive:true,force:true});}
 }

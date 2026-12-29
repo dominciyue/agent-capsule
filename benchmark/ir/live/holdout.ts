@@ -62,7 +62,7 @@ export function restoreCheckpoint(f:Fixture,s:Checkpoint,target:Target,processDi
   return {recovery:restored.recovery,stages};
 }
 
-export function inspectCheckpoint(s:Checkpoint,restored:ReturnType<typeof restoreCheckpoint>,entries:{command:string;output:string}[]){
+export function inspectCheckpoint(s:Checkpoint,restored:Pick<ReturnType<typeof restoreCheckpoint>,'stages'>,entries:{command:string;output:string}[]){
   const gaps:string[]=[];
   for(const [i,stage] of restored.stages.entries()){
     // The source Desktop trace is a single code-mode call. Its children

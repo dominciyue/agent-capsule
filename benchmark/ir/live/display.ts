@@ -1,6 +1,6 @@
 import {parseArgs} from 'node:util';
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {countTokens} from './token-count.ts';
 import {readFileSync,renameSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {targets} from '../fixtures.ts';
@@ -10,25 +10,6 @@ import {scenarios} from './scenarios.ts';
 import {holdout} from './holdout.ts';
 import {modes,rotation,summarizeDisplays,type Surface,type Block} from './display-score.ts';
 import {decide} from './agent.ts';
-
-// Count precisely the serialized evidence in the decision prompt. The fixed
-// task, agent scaffolding, tool loop and variable response are excluded.
-function countTokens(rows:Surface[]){
-  const code=[
-    'import json,sys,tiktoken',
-    'enc=tiktoken.get_encoding("o200k_base")',
-    'data=json.loads(sys.stdin.buffer.read())',
-    'print(json.dumps({"version":tiktoken.__version__,"counts":[len(enc.encode_ordinary(s)) for s in data]}))',
-  ].join('\n');
-  const input=JSON.stringify(rows.flatMap(row=>modes.map(m=>JSON.stringify(row.evidence[m]))));
-  const result=JSON.parse(execFileSync(process.env.CAPSULE_IR_PYTHON??'python',['-c',code],{input,encoding:'utf8',timeout:60000}));
-  if(result.counts.length!==rows.length*modes.length || !result.counts.every((n:number)=>Number.isSafeInteger(n)&&n>=0))
-    throw new Error('Invalid tokenizer response');
-  rows.forEach((row,i)=>{
-    row.tokens=Object.fromEntries(modes.map((m,j)=>[m,result.counts[i*modes.length+j]])) as Surface['tokens'];
-  });
-  return {encoding:'o200k_base',library:'tiktoken',version:result.version};
-}
 
 async function main(){
   const {values:v}=parseArgs({options:{mode:{type:'string',default:'wire'},policy:{type:'string',default:'both'},
@@ -51,7 +32,7 @@ async function main(){
   const clients=Object.fromEntries(hosts.map(t=>[t,version(t==='pi'?process.env.CAPSULE_IR_PI_CLI??'pi':process.env.CAPSULE_CLAUDE_BINARY??'claude')]));
   const environment=provenance(current);
   const hash=createHash('sha256').update(fingerprint());
-  for(const file of ['display.ts','display-score.ts'])hash.update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n'));
+  for(const file of ['display.ts','display-score.ts','token-count.ts'])hash.update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n'));
   const meta={format:'capsule-ir-display/v1',suite:v.suite,mode:v.mode,started:new Date().toISOString(),clients,environment,
     evaluator:hash.digest('hex'),...(live?{agent:version(cli),model:v.model,effort:'low',concurrency}:{}),policies,repeats};
   writeFileSync(output,JSON.stringify({...meta,state:'probing'}),{flag:'wx',mode:0o600});
@@ -69,7 +50,7 @@ async function main(){
     }
     console.log(target+' captured '+selected.length*modes.length+' provider histories');
   }
-  const tokenizer=v.tokens?countTokens(rows):undefined;
+  const tokenizer=v.tokens?countTokens(rows,modes):undefined;
   const gaps=rows.flatMap(r=>modes.flatMap(m=>(r.inspection?.[m].gaps??[]).map(g=>[r.target,r.id,m,g].join('/'))));
   for(let round=1;round<=repeats;round++)for(const [i,row] of rows.entries())for(const [j,policy] of policies.entries())
     blocks.push({row:i,round,policy,order:rotation(selected.findIndex(s=>s.id===row.id)+targets.indexOf(row.target)+round-1+2*j),attempts:{}});

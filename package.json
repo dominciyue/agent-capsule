@@ -89,6 +89,7 @@
     "benchmark:ir:display": "bun --no-env-file benchmark/ir/live/display.ts",
     "benchmark:ir:display:report": "bun --no-env-file benchmark/ir/live/display-report.ts",
     "benchmark:ir:replication": "bun --no-env-file benchmark/ir/live/replication.ts",
+    "benchmark:ir:transfer": "bun --no-env-file benchmark/ir/live/transfer.ts",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",
     "preinstall": "node scripts/check-platform.cjs",

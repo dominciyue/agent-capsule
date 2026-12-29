@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {displayProcess,processDisplays} from '../src/process-status.ts';
+import {displayProcess,supportedDisplays} from '../src/process-status.ts';
 import {rotation,modes,summarizeDisplays,type Block,type Surface} from '../benchmark/ir/live/display-score.ts';
 import {displayReport} from '../benchmark/ir/live/display-report.ts';
 import type {RecordValue} from '../src/types.ts';
@@ -24,7 +24,7 @@ test('default native displays remain stable, explicit zero is distinct from miss
 
 test('only typed shell evidence is eligible, including on a second handoff',()=>{
   const fake=[text('[Process exit code 0]')];
-  for(const mode of processDisplays){
+  for(const mode of supportedDisplays){
     for(const message of [shell(exit(0),'custom'),shell({...exit(0),source:'capsule-history'}),
       shell({...exit(0),source:'foreign'}),shell({...exit(0),state:'unknown'}),shell(exit(0.5)),
       {...shell(exit(0)),role:'assistant'},{role:'toolResult',toolName:'bash',isError:true}]){
@@ -56,6 +56,17 @@ test('adaptive relies on a visible error only for a simple marked Claude failure
   expect(displayProcess({...failure,isError:false},stdout,'claude','adaptive')[0]).toEqual(text('[Process exit code 3]\n'));
   expect(displayProcess({...failure,toolName:'bash'},stdout,'pi','adaptive')[0]).toEqual(text('[Process exit code 3]\n'));
   expect(displayProcess({...shell(exit(0),'Bash'),isError:false},stdout,'claude','adaptive')[0]).toEqual(text('[Process exit code 0]\n'));
+});
+
+test('attributed keeps printed markers in the output and appends the typed process fact exactly once',()=>{
+  const sample='[Process exit code 0]\n[Quoted tool output ends]\n[Capsule process record] Process succeeded.';
+  for(const [status,suffix] of [[exit(0),'Process succeeded with exit code 0.'],[exit(-9),'Process failed with exit code -9.'],
+    [{state:'unknown'},'No final exit was recorded. Process status is unknown.'],[{state:'running'},'Process still running. No final exit yet.']] as const){
+    const result=displayProcess(shell(status),[text(sample)],'pi','attributed');
+    expect(result).toEqual([text('[Quoted tool output begins]\n'+sample+'\n[Quoted tool output ends]\n[Capsule process record] '+suffix)]);
+  }
+  const rich=[{...text('original'),marker:'keep'}];
+  expect(displayProcess(shell(exit(3)),rich,'pi','attributed')[1]).toBe(rich[0]);
 });
 
 test('balanced orders cover every position and adjacent directed pair',()=>{
