@@ -13,10 +13,10 @@ test('IR synthetic migrations and delta bundles introduce no new gaps',async()=>
   const home=process.env.HOME;
   const results=await exercise(current);
   expect(process.env.HOME).toBe(home);
-  expect(results.map(r=>r.id)).toEqual(Array.from({length:20},(_,i)=>'IR-'+String(i+1).padStart(3,'0')));
+  expect(results.map(r=>r.id)).toEqual(Array.from({length:21},(_,i)=>'IR-'+String(i+1).padStart(3,'0')));
   const observed=results.flatMap(r=>r.checks.map(c=>({...c,id:r.id+'/'+c.key})));
   expect(new Set(observed.map(c=>c.id)).size).toBe(summary(results).checks);
-  expect(observed.length).toBe(110);
+  expect(observed.length).toBe(119);
   expect(observed.filter(c=>!c.passed)).toEqual([]);
   expect(results.find(r=>r.id==='IR-019')!.metrics.marginalBundleBytes).toBeGreaterThan(0);
 },60_000);

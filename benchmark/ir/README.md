@@ -43,6 +43,7 @@ The report records the tested revision, dirty flag, source digest, worker digest
 | IR-017–018 | Keep a private terminal as historical data. Derive a one-turn text share and scan the complete reachable object graph for an excluded marker. |
 | IR-019 | Compare 64-byte and 1 MiB tool outputs. Report bundle, Native and View message bytes. Check Pi output exactly. Temporary path lengths can affect total bytes, so prefer the within-run difference. |
 | IR-020 | Use an explicit Pi registry capture to vary whether the same read call is custom or built in. Inspect DSH arguments and the conversion receipt. |
+| IR-021 | Pair interleaved and late Codex process events with their results. Check exact exit codes, states and error flags after Pi and Claude recapture and on return to Codex. Reject synthetic command-end events. |
 
 [Scoring](score.ts) compares declared observations with fixture expectations. A paired difference is necessary to distinguish known and unknown results. Additional checks reject contradictory structured exit evidence. Arbitrary prose is not interpreted. Outcome readers inspect result text, error flags and structured status. IDs or timestamps never count as evidence of success. A process exit alone cannot establish completion of a business task.
 
@@ -50,7 +51,7 @@ The [native reader](../../test/regression-corpus/native-surface.ts) reads the ta
 
 ## Baseline and CI
 
-In a Windows run against `79057c9`, 16 of 110 checks across 20 cases were unmet. All 16 were in four scenarios.
+On Windows, the original 20 scenarios reproduced 16 unmet checks out of 110 on `79057c9`. The process status fix in `df1098a` passed all 110 with the same evaluator. Adding IR-021 brings the suite to 119 checks. Re-run the baseline with this checkout's evaluator before comparing the expanded suite.
 
 | Case | Unmet | Observation |
 | --- | ---: | --- |
@@ -58,8 +59,9 @@ In a Windows run against `79057c9`, 16 of 110 checks across 20 cases were unmet.
 | IR-002 | 5 | Three distinct native inputs produce one View outcome. Neither target distinguishes zero from absent or flags the failure. |
 | IR-004 | 3 | An error marker inside stdout changes the View and both target error flags. |
 | IR-013 | 4 | After returning to Codex, unknown and zero collapse and the structured failure flag is lost. |
+| IR-021 | 5 | The source View, two recaptures and two return trips lose exact numeric outcomes. |
 
-[Unit tests](../../test/ir-scoring.test.ts) check the evaluator with duplicate, missing, invented, reordered and contradictory records. The [integration gate](../../test/ir-benchmark.test.ts) requires every check to pass. The four original gaps above remain in the suite as regression cases.
+[Unit tests](../../test/ir-scoring.test.ts) check the evaluator with duplicate, missing, invented, reordered and contradictory records. The [integration gate](../../test/ir-benchmark.test.ts) requires every check to pass. All five scenarios remain in the suite as regression cases.
 
 ### Process evidence
 

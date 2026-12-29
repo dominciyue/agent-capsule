@@ -2,8 +2,8 @@ import {appendFileSync,mkdirSync,readFileSync,statSync,writeFileSync} from 'node
 import {join,resolve} from 'node:path';
 import {isDeepStrictEqual as same} from 'node:util';
 import type {RecordValue} from '../../src/types.ts';
-import {command,content,jsonl,message,outcome,outcomes,parallel,piRows,sessionId,stamp,targets,text,tools,turn,type Fixture} from './fixtures.ts';
-import {consistent,dialogue,distinctOutcomes,paired,type Measure} from './score.ts';
+import {command,content,event,item,jsonl,message,outcome,outcomes,parallel,piRows,sessionId,stamp,targets,text,tools,turn,type Fixture} from './fixtures.ts';
+import {consistent,dialogue,distinctOutcomes,paired,type Measure,type Surface} from './score.ts';
 
 interface Scenario {
   id:string;
@@ -139,6 +139,39 @@ const toolCases:Scenario[]=[
       check(to+'/evidence',true,consistent(returned[0][1],0,'test log') && consistent(returned[1][1],null,'test log'));
       check(to+'/zero-vs-unknown',true,!!returned[0][1] && !!returned[1][1] && distinctOutcomes(returned[0][1],returned[1][1]));
       check(to+'/failure-flag',true,returned[2][1]?.error??null);
+    }
+  }},
+  {id:'IR-021',title:'Interleaved and late exits keep their exact values through recapture',run(f,check){
+    const calls=['alpha','beta','gamma'].map(call_id=>item({type:'function_call',name:'exec_command',
+      call_id,arguments:JSON.stringify({cmd:'check-'+call_id})}));
+    const result=(call_id:string)=>item({type:'function_call_output',call_id,output:call_id+' log'});
+    const id=f.source('codex',tools([...calls,event({type:'exec_command_end',call_id:'alpha',exit_code:0}),
+      result('gamma'),result('beta'),result('alpha'),event({type:'exec_command_end',call_id:'beta',exit_code:-17}),
+      ...parallel(3)]));
+    // Match using the independent body markers. A changed tool ID, error
+    // prefix or notice alone cannot satisfy the numeric outcome contract.
+    const labels=['alpha','beta','gamma','build','test'];
+    const markers=(body:string)=>labels.filter(label=>body.includes(label+' log'));
+    const aligned=(surface:Surface)=>paired(surface) && same(surface.calls.map(call=>
+      markers(surface.results.find(r=>r.id===call.id)!.text)),labels.map(label=>[label]));
+    const facts=(image:string)=>f.view(image).filter(m=>m.role==='toolResult').map(m=>{
+      const o=outcome(m);
+      return [markers(o.text),o.state,o.exit,o.error];
+    });
+    const expected=[
+      [['gamma'],'unknown',null,false],[['beta'],'exited',-17,true],[['alpha'],'exited',0,false],
+      [['build'],'exited',0,false],[['test'],'exited',3,true],
+    ];
+    check('codex/native-results',expected.slice(0,3),facts(id).slice(0,3));
+    for(const to of targets){
+      const first=f.receive(id,to);
+      const captured=first.recapture();
+      check(to+'/recaptured',expected,facts(captured));
+      const back=f.receive(captured,'codex');
+      check(to+'/paired',[true,true],[aligned(first.surface),aligned(back.surface)]);
+      check(to+'/returned',expected,facts(back.recapture()));
+      check(to+'/no-synthetic-events',false,back.rows.some(r=>r.type==='event_msg' &&
+        (r.payload as RecordValue).type==='exec_command_end'));
     }
   }},
   {id:'IR-017',title:'Interactive terminals stay historical',run(f,check){
