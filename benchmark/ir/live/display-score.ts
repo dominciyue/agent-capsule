@@ -6,7 +6,8 @@ import type {Entry,Policy,Status} from './scenarios.ts';
 
 export const modes=['control',...processDisplays] as const;
 type Mode=typeof modes[number];
-export type Surface={target:Target;id:string;expected:Status;evidence:Record<Mode,Entry[]>;tokens?:Record<Mode,number>};
+export type Surface={target:Target;id:string;expected:Status;evidence:Record<Mode,Entry[]>;tokens?:Record<Mode,number>;
+  inspection?:Record<Mode,ReturnType<typeof import('./holdout.ts').inspectCheckpoint>>};
 export type Block={row:number;round:number;policy:Policy;order:Mode[];attempts:Partial<Record<Mode,Attempt>>};
 
 // Four balanced orders: each display occupies each position once and each

@@ -9,7 +9,7 @@ import {scenarios,type Entry} from './scenarios.ts';
 import {decide} from './agent.ts';
 import {arms,summarize,type Pair} from './score.ts';
 
-type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[]}[]};
+type Probe={environment:ReturnType<typeof provenance>;target:Target;trials:{id:string;entries:Entry[];inspection?:ReturnType<typeof import('./holdout.ts').inspectCheckpoint>}[]};
 export async function probe(checkout:string,target:Target,ids:string[],display?:string):Promise<Probe>{
   const child=Bun.spawn([process.execPath,'--no-env-file',join(import.meta.dir,'probe.ts'),checkout,target,...(display?['--display='+display]:[]),...ids],
     {stdin:'ignore',stdout:'pipe',stderr:'inherit',timeout:450000});
@@ -22,7 +22,7 @@ export async function probe(checkout:string,target:Target,ids:string[],display?:
 
 export function fingerprint(){
   const hash=createHash('sha256');
-  for(const name of ['scenarios.ts','probe.ts','wire.ts','agent.ts','workflow.mjs','run.ts','score.ts','../fixtures.ts','../product.ts','../../native-coding/messages-provider.ts'])
+  for(const name of ['scenarios.ts','holdout.ts','probe.ts','wire.ts','agent.ts','workflow.mjs','run.ts','score.ts','../fixtures.ts','../product.ts','../../native-coding/messages-provider.ts'])
     hash.update(name).update('\0').update(readFileSync(join(import.meta.dir,name),'utf8').replaceAll('\r\n','\n')).update('\0');
   return hash.digest('hex');
 }

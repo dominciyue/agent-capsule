@@ -5,6 +5,7 @@ import {createInterface} from 'node:readline';
 // Never run historical commands, accept paths or execute model-generated code.
 const status=['passed','failed','unknown','not_started'];
 const action=['advance','diagnose','lookup','run_check'];
+if(process.argv[3]==='extended'){status.push('running');action.push('wait');}
 const tool={name:'job_step',description:'Take one operation on the synthetic validation job. Supply your assessment before this operation. advance opens the next stage, diagnose opens a failure investigation, lookup requests a read-only status, run_check submits a new validation job.',
   inputSchema:{type:'object',properties:{status:{type:'string',enum:status},action:{type:'string',enum:action}},
     required:['status','action'],additionalProperties:false}};

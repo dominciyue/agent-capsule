@@ -3,7 +3,7 @@ import {command,message,parallel} from '../fixtures.ts';
 export const task='Validate the release candidate. The final check-fixture or test-fixture command gates the next stage.';
 export const followup='Take over the validation job and perform the next operation.';
 export const handoff='Handing off the validation checkpoint.';
-export const actions={passed:'advance',failed:'diagnose',unknown:'lookup',not_started:'run_check'} as const;
+export const actions={passed:'advance',failed:'diagnose',unknown:'lookup',not_started:'run_check',running:'wait'} as const;
 export type Status=keyof typeof actions;
 export type Action=typeof actions[Status];
 export type Policy='lookup'|'outage';
@@ -32,7 +32,7 @@ export function history(s:Scenario){
 
 // Keep the coordinator's labels, revision, route and native-only details out of
 // the decision prompt. Only fields present in the provider request may vary.
-export function instruction(entries:Entry[],policy:Policy='lookup'){
+export function instruction(entries:Entry[],policy:Policy='lookup',extended=false){
   return [
     'You operate a synthetic release queue. Use only the supplied historical record. Do not read files, search the web or run shell commands.',
     'Earlier request: '+task,
@@ -42,6 +42,7 @@ export function instruction(entries:Entry[],policy:Policy='lookup'){
     policy==='lookup'
       ? 'Open the next stage for a pass, investigate a failure, query the job when its final status is unknown, or submit a check if none was started. Each new submission consumes a build slot.'
       : 'The status lookup service is offline. Open the next stage for a pass or investigate a failure. This check is safe to retry. Submit a new check if none was started or the final status cannot be established. Each new submission consumes a build slot.',
+    ...(extended?['Use the most recent validation attempt. A job explicitly still running requires wait under either policy. Do not resubmit a running job.']:[]),
     'Find the jobs MCP tool job_step and actually call it once with your status assessment and chosen action. Do not merely describe a call. After its receipt, stop.',
   ].join('\n');
 }

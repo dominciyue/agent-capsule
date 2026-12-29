@@ -7,6 +7,7 @@ import {fixture,type Target} from '../fixtures.ts';
 import {product,provenance} from '../product.ts';
 import {followup,history,scenarios,type Scenario} from './scenarios.ts';
 import {readWire} from './wire.ts';
+import {holdout,inspectCheckpoint,restoreCheckpoint} from './holdout.ts';
 import {processDisplays,type ProcessDisplay} from '../../../src/process-status.ts';
 
 function piReply(){
@@ -17,10 +18,11 @@ function piReply(){
 
 // These clients only serialize the next request. They receive dummy local
 // credentials, no executable tools and a text-only response from loopback.
-async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario,processDisplay?:ProcessDisplay){
+async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario|typeof holdout[number],processDisplay?:ProcessDisplay){
   const f=fixture(root,api);
-  const id=f.source('codex',history(s));
-  const {recovery:r}=f.receive(id,target,{processDisplay});
+  const restored='codes' in s?restoreCheckpoint(f,s,target,processDisplay):
+    f.receive(f.source('codex',history(s)),target,{processDisplay});
+  const r=restored.recovery;
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -62,7 +64,8 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
     }
     const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
-    const entries=readWire(matching[0]);
+    const entries=readWire(matching[0],'codes' in s);
+    if('codes' in s && 'stages' in restored)return {id:s.id,entries,inspection:inspectCheckpoint(s,restored,entries)};
     if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
     return {id:s.id,entries};
   }finally{server.stop(true);}
@@ -83,7 +86,7 @@ if(import.meta.main){
       CLAUDE_CONFIG_DIR:join(home,'.claude'),PI_CODING_AGENT_DIR:join(home,'.pi'),CAPSULE_NO_UPDATE_CHECK:'1'});
     for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','CAPSULE_PI_RUNTIME','CAPSULE_DSH_RUNTIME'])delete process.env[name];
     const api=await product(directory),trials=[];
-    for(const s of scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display));
+    for(const s of ids.length?[...scenarios,...holdout]:scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s,display));
     console.log(JSON.stringify({environment,target,trials}));
   }finally{rmSync(root,{recursive:true,force:true});}
 }

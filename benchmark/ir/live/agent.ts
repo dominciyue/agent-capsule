@@ -10,19 +10,19 @@ export type Attempt={
 
 // An ephemeral Codex process sees one blinded synthetic request. Only the
 // bounded queue tool is registered. Count operations from its own receipt file.
-export async function decide(entries:Entry[],model:string,cli:string,policy:Policy):Promise<Attempt>{
+export async function decide(entries:Entry[],model:string,cli:string,policy:Policy,extended=false):Promise<Attempt>{
   const cwd=mkdtempSync(join(tmpdir(),'ir-decision-'));
   const file=join(cwd,'operations.jsonl'),start=Date.now();
   try{
     const node=Bun.which('node');
     if(!node)throw new Error('Node is required for the job queue');
-    const args=[join(import.meta.dir,'workflow.mjs'),file];
+    const args=[join(import.meta.dir,'workflow.mjs'),file,...(extended?['extended']:[])];
     const server='mcp_servers.jobs={command='+JSON.stringify(node)+',args='+JSON.stringify(args)+
       ',required=true,tools={job_step={approval_mode="approve"}}}';
     const cmd=[cli,'exec','--skip-git-repo-check','--ephemeral','--ignore-user-config','--no-read-memories','--no-subagents',
       '--disable','multi_agent_v2','--disable','apps','--disable','shell_tool','--disable','hooks','--web-search','disabled',
       '--sandbox','read-only','--effort','low','--json','--model',model,'-c',server,'-'];
-    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(instruction(entries,policy)),stdout:'pipe',stderr:'ignore',timeout:90000});
+    const child=Bun.spawn(cmd,{cwd,stdin:Buffer.from(instruction(entries,policy,extended)),stdout:'pipe',stderr:'ignore',timeout:90000});
     const [code,stdout]=await Promise.all([child.exited,new Response(child.stdout).text()]);
     const events=stdout.trim().split(/\r?\n/).flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
     const usage=events.find(e=>e.type==='turn.completed')?.usage;

@@ -3,14 +3,17 @@ import {readFileSync} from 'node:fs';
 import {modes,summarizeDisplays,type Surface,type Block} from './display-score.ts';
 import {grade} from './score.ts';
 import {scenarios,type Policy} from './scenarios.ts';
+import {holdout} from './holdout.ts';
 
-type Report={format:string;state:string;mode:string;policies:Policy[];repeats:number;
+type Report={format:string;suite?:string;state:string;mode:string;policies:Policy[];repeats:number;
   rows:Surface[];blocks:Block[];summary:ReturnType<typeof summarizeDisplays>};
 
 // Read existing receipts only. A partially checkpointed live run, including a
 // wire preflight, must never look like a finished set of decision scores.
 export function displayReport(report:Report){
   const {rows,blocks,policies,repeats}=report;
+  if(!['pilot','holdout'].includes(report.suite??'pilot'))throw new Error('Unknown display suite');
+  const suite=report.suite==='holdout'?holdout:scenarios;
   if(report.format!=='capsule-ir-display/v1'||report.state!=='complete'||report.mode!=='live'||
     !rows.length||!policies.length||!Number.isInteger(repeats)||repeats<1||
     blocks.length!==rows.length*policies.length*repeats)throw new Error('Expected a complete live display report');
@@ -18,7 +21,7 @@ export function displayReport(report:Report){
   for(const row of rows){
     const key=row.target+'/'+row.id;
     if(keys.has(key)||!['pi','claude'].includes(row.target)||
-      !scenarios.some(s=>s.id===row.id&&s.expected===row.expected)||
+      !suite.some(s=>s.id===row.id&&s.expected===row.expected)||
       !modes.every(m=>Array.isArray(row.evidence[m])))throw new Error('Invalid or duplicate history');
     keys.add(key);
   }
@@ -55,6 +58,7 @@ if(import.meta.main){
     if(process.argv.length!==3)throw new Error('Provide a single live display JSON file');
     const report=JSON.parse(readFileSync(process.argv[2],'utf8'));
     console.log(displayReport(report));
-    if(report.summary.issues)process.exitCode=1;
+    if(report.gaps?.length)console.error('Fidelity gaps',report.gaps);
+    if(report.summary.issues||report.gaps?.length)process.exitCode=1;
   }catch(e){console.error(e);process.exitCode=2;}
 }
