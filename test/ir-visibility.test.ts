@@ -18,6 +18,8 @@ test('visibility separates a missing exit from a failure and counts truncation i
     zeroVsAbsent:1,expectedBodies:6,completeBodies:4});
   expect(()=>measureVisibility(input,[entries(body)],body)).toThrow();
   expect(()=>measureVisibility({...input,mode:'calls'},Array(3).fill(entries('[omitted] '+body.slice(-32))),body)).toThrow();
+  expect(()=>measureVisibility({...input,mode:'calls'},Array(3).fill(entries('[omitted] '+body.slice(48,80))),body)).toThrow();
+  expect(()=>measureVisibility(input,Array(3).fill(entries(body+body)),body)).toThrow();
   expect(()=>measureVisibility({...input,mode:'text'},[[],entries(body),[]],body)).toThrow();
   expect(measureVisibility({...input,mode:'text'},[[],[],[]],body).distinct).toBe(1);
 });

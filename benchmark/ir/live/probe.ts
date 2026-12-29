@@ -43,7 +43,8 @@ async function capture(root:string,api:Awaited<ReturnType<typeof product>>,targe
   return {id:s.id,entries};
 }
 
-export async function resumeWire(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},extended:boolean|'large'){
+export async function resumeWire(root:string,target:Target,r:{workspace:string;session:string;sessionId:string},extended:boolean|'large',
+  forbidden:readonly string[]=[]){
   const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
   mkdirSync(pi,{recursive:true});
   const requests:any[]=[];
@@ -85,6 +86,10 @@ export async function resumeWire(root:string,target:Target,r:{workspace:string;s
     }
     const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
     if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
+    if(forbidden.length){
+      const payload=JSON.stringify(matching[0]);
+      if(forbidden.some(s=>payload.includes(s)))throw new Error('Excluded output in provider messages');
+    }
     return readWire(matching[0],extended);
   }finally{server.stop(true);}
 }

@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {legacyTemplate} from '../../../scripts/legacy-template.ts';
 import {command,event,fixture,message,targets,type Target} from '../fixtures.ts';
-import {outputBody,shapes} from '../outputs.ts';
+import {fragments,outputBody,shapes} from '../outputs.ts';
 import {current,provenance} from '../product.ts';
 import {withProduct} from '../run.ts';
 import {task,handoff,type Entry} from './scenarios.ts';
@@ -18,18 +18,20 @@ type Shape=typeof shapes[number];
 const outcomes=[0,17,undefined] as const;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 type Input={mode:Mode;target:Target;size:number;shape:Shape};
+const excludes=(mode:Mode,size:number)=>mode==='calls'||mode==='text'||mode==='folded'&&size+34>16384;
 
 // Compare only the normalized request fields observed by the decision model.
 // No filename, client-generated ID, model reply or output sample is persisted.
 export function measureVisibility(input:Input,requests:Entry[][],body:string){
   const {mode,size}=input;
   if(requests.length!==outcomes.length||Buffer.byteLength(body)!==size)throw new Error('Incomplete contrast');
-  const omitted=mode==='calls'||mode==='text'||mode==='folded'&&size+34>16384;
+  const omitted=excludes(mode,size);
   const observations=requests.map((entries,i)=>{
     if(entries.length!==Number(mode!=='text')||entries.some(e=>e.command!=='check-fixture'))throw new Error('Wrong call sequence');
     const output=entries[0]?.output??'';
     const head=output.includes(body.slice(0,30)),tail=output.includes(body.slice(-30));
-    if(omitted&&(head||tail))throw new Error('Excluded output reached the provider');
+    if(omitted&&fragments(body).some(s=>output.includes(s)))throw new Error('Excluded output reached the provider');
+    if(output.split(body).length>2)throw new Error('Repeated full output in provider messages');
     if(mode==='calls'&&!output.includes('[omitted]'))throw new Error('Missing omitted result');
     if(mode==='folded'&&omitted&&!output.includes('[Capsule folded '))throw new Error('Missing fold summary');
     const normalized=JSON.stringify(entries);
@@ -57,7 +59,7 @@ async function collect(input:Input){
         (await api.deriveWithReview(f.store,source,{...api.saveSettings({chat,turns:'1',workspace:'none',skills:'none'}),ref:'out'})).image;
       const processDisplay=mode==='attributed'||mode==='separate'?mode:undefined;
       const r=f.receive(image,target,{processDisplay}).recovery;
-      const observed=await resumeWire(dir,target,r,'large');
+      const observed=await resumeWire(dir,target,r,'large',excludes(mode,size)?fragments(body):[]);
       // A folded location may be relocated to the disposable workspace.
       // Never count different temporary names as distinct process states.
       requests.push(observed.map(e=>({...e,output:e.output.replaceAll(r.workspace,'<workspace>').replaceAll(root,'<root>')})));

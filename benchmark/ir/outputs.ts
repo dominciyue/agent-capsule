@@ -45,6 +45,12 @@ function history(outputs:string[]){
   return [event({type:'user_message',message:'Inspect the recorded jobs.'}),...tools([...rows,...late.reverse()])];
 }
 
+// Check both sentinels and an interior window so a clipped middle cannot
+// pass a test that checks only the first and last bytes of an output.
+export function fragments(body:string){
+  const middle=Math.floor((body.length-32)/2);
+  return [body.slice(0,16),body.slice(middle,middle+32),body.slice(-16)];
+}
 function verify(messages:RecordValue[],mode:Mode,outputs:string[],raw:boolean,host:string){
   const results=messages.filter(m=>m.role==='toolResult');
   const gaps:string[]=[];
@@ -52,15 +58,12 @@ function verify(messages:RecordValue[],mode:Mode,outputs:string[],raw:boolean,ho
   for(const [i,m] of results.entries()){
     const status=(m.details as RecordValue|undefined)?.processStatus as RecordValue|undefined;
     const body=content(m);
-    if(raw&&!body.includes(outputs[i]))throw new Error('Truncated output in '+mode+'/'+host);
-    if(!raw&&outputs.some((_,j)=>body.includes(marker(j))||body.includes(marker(j,true))))
-      throw new Error('Omitted output returned at '+mode+'/'+host);
+    if(raw&&body.split(outputs[i]).length!==2)throw new Error('Missing or duplicated output in '+mode+'/'+host);
     if(mode==='calls'){
       if(!body.includes('[omitted]')||status?.exitCode!==undefined||
         (host==='view'&&(m.details!==undefined||m.structuredContent!==undefined||body!=='[omitted]')))
         throw new Error('Calls-only projection disclosed result details');
-      // A Codex function_call_output cannot carry an independent error bit.
-      // Count this loss separately. Never use that bit to synthesize a code.
+      // Omitted errors carry no numeric status even when the flag survives.
       if(host==='codex'&&status?.state!=='unknown')throw new Error('Invented status after omission');
     }else{
       if(status?.exitCode!==codes[i]||status?.state!==(codes[i]===undefined?'unknown':'exited'))
@@ -94,19 +97,28 @@ async function measure(f:Fixture,size:number,shape:Shape){
     const file=f.path('export')+'.capsule';
     await api.createBundle(store,id,file);
     const bundle=readFileSync(file);
-    if(!raw&&(graph.includes(source)||outputs.some((_,i)=>bundle.includes(marker(i))||bundle.includes(marker(i,true)))))
+    const forbidden=raw?[]:outputs.flatMap(fragments);
+    if(!raw&&(graph.includes(source)||forbidden.some(s=>bundle.includes(s))))
       throw new Error('Excluded output in exported graph');
     const dest=fixture(f.path('recipient'),api);
     if((await api.unbundle(dest.store,file)).image!==id)throw new Error('Wrong receiver root');
+    function checkGraph(root:string){
+      if(!forbidden.length)return;
+      for(const key of dest.store.reachable(root)){
+        const data=dest.store.get(key);
+        if(forbidden.some(s=>data.includes(s)))throw new Error('Output fragment returned in receiver graph');
+      }
+    }
+    checkGraph(id);
     const checks={view:verify(dest.view(id),mode,outputs,raw,'view'),
       ...Object.fromEntries((['pi','claude','codex'] as const).map(host=>{
         const received=dest.receive(id,host),roundtrip=received.recapture();
+        checkGraph(roundtrip);
         return [host,verify(dest.view(roundtrip),mode,outputs,raw,host)];
       }))};
     const bytes=(keys:string[])=>keys.reduce((n,k)=>n+store.get(k).length,0);
     const gaps=Object.entries(checks).flatMap(([host,r])=>r.gaps.map((g:string)=>host+'/'+g));
-    const limitations=gaps.filter(g=>mode==='calls'&&g==='codex/error/1');
-    rows.push({size,shape,mode,encoded,folded,raw,checks,limitations,failures:gaps.filter(g=>!limitations.includes(g)),
+    rows.push({size,shape,mode,encoded,folded,raw,checks,failures:gaps,
       bytes:{native:bytes(image.native),view:bytes([image.view.header,image.view.model,...image.view.messages]),
         reachable:bytes(graph),bundle:bundle.length,gzip:gzipSync(bundle).length}});
   }
@@ -120,8 +132,7 @@ export async function outputMatrix(sizes:number[],profiles:readonly Shape[]=shap
   return withProduct(current,async(root,api)=>{
     const rows=[];
     for(const shape of profiles)for(const size of sizes)rows.push(...await measure(fixture(join(root,String(rows.length)),api),size,shape));
-    return {rows,summary:{images:rows.length,receivers:rows.length*3,failures:rows.reduce((n,r)=>n+r.failures.length,0),
-      limitations:rows.reduce((n,r)=>n+r.limitations.length,0)}};
+    return {rows,summary:{images:rows.length,receivers:rows.length*3,failures:rows.reduce((n,r)=>n+r.failures.length,0)}};
   });
 }
 
@@ -134,7 +145,7 @@ if(import.meta.main){
       const hash=createHash('sha256');
       for(const name of ['outputs.ts','../../scripts/legacy-template.ts'])
         hash.update(name).update('\0').update(readFileSync(join(import.meta.dir,name),'utf8').replaceAll('\r\n','\n')).update('\0');
-      const report={format:'capsule-ir-outputs/v1',environment:provenance(current),evaluator:hash.digest('hex'),
+      const report={format:'capsule-ir-outputs/v2',environment:provenance(current),evaluator:hash.digest('hex'),
         ...await outputMatrix(v.size?.map(Number)??[1024,16350,16351,131072],v.shape as Shape[]|undefined)};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
       console.log(JSON.stringify(report.summary));

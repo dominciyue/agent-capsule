@@ -92,7 +92,7 @@ test('output benchmark tests the exact serialized limit and checks the independe
   expect(()=>outputBody(-1,'varied',0)).toThrow();
   await expect(outputMatrix([128,128])).rejects.toThrow();
   const report=await outputMatrix([16350,16351],['repeated']);
-  expect(report.summary).toMatchObject({images:10,receivers:30,failures:0,limitations:0});
+  expect(report.summary).toEqual({images:10,receivers:30,failures:0});
   const [at,over]=report.rows.filter(r=>r.mode==='folded');
   expect(at).toMatchObject({encoded:16384,folded:0,raw:true});
   expect(over).toMatchObject({encoded:16385,folded:4,raw:false});
