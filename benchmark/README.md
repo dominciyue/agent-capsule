@@ -2,6 +2,8 @@
 
 For offline checks of tool outcomes, active branches, author attribution, repeated transfers and sharing, see the [Capsule IR Benchmark](ir/README.md). It can compare two built checkouts using the same synthetic fixtures and evaluator.
 
+The [agent continuation trials](ir/live/README.md) compare how a real decision agent interprets the tool history sent by Pi and Claude Code after a restore. They measure progress judgments, first operations and avoidable retries across two Capsule checkouts.
+
 The maintained suite contains 20 original questions from Letta Context-Bench, with their original synthetic filesystem data. Every question is exercised through Pi → Pi, Pi → DSH, DSH → Pi and DSH → DSH. The coordinator captures and restores real harness sessions through the Agent Capsule CLI.
 
 ## Source and difficulty
