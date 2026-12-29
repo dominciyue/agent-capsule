@@ -11,6 +11,7 @@ import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
 import {branches} from '../benchmark/ir/branches.ts';
 import {decodeManifest,encodeManifest} from '../benchmark/ir/manifest-delta.ts';
+import {pack,unpack,transportMatrix} from '../benchmark/ir/transport.ts';
 import {summary} from '../benchmark/ir/score.ts';
 import {compareInputs,inputs,inputNote} from '../benchmark/ir/validation-scope.ts';
 import {scopeMatrix} from '../benchmark/ir/workspace.ts';
@@ -89,6 +90,17 @@ test('manifest experiment reproduces canonical bytes and rejects stale bases, co
     expect(decodeManifest(base,encodeManifest(base,base),a).equals(base)).toBe(true);
     expect(()=>decodeManifest(target,patch,b)).toThrow();
     expect(()=>decodeManifest(base,patch,a)).toThrow();
+    const binary=Buffer.concat([Buffer.from([0,127,255]),target,Buffer.from([13,10])]);
+    const transport=pack(base,target,binary);
+    expect(unpack(base,transport).equals(binary)).toBe(true);
+    expect(()=>pack(base,target,Buffer.concat([binary,binary]))).toThrow();
+    expect(()=>unpack(target,transport)).toThrow();
+    expect(()=>unpack(base,transport.subarray(0,12))).toThrow();
+    for(const n of [0,8,transport.length-1]){
+      const changed=Buffer.from(transport);
+      changed[n]^=1;
+      expect(()=>unpack(base,changed)).toThrow();
+    }
     for(const edit of [{head:-1},{tail:1.5},{head:99},{insert:['invalid']},{insert:[]}]){
       const p=JSON.parse(patch.toString());
       Object.assign(p.messages,edit);
@@ -96,6 +108,12 @@ test('manifest experiment reproduces canonical bytes and rejects stale bases, co
     }
   });
 },30_000);
+
+test('a receiver imports reconstructed delta bytes using its own copy of the base manifest',async()=>{
+  const rows=await transportMatrix(16,8);
+  expect(rows).toHaveLength(4);
+  expect(rows.every(r=>r.experimental<r.standard)).toBe(true);
+},60_000);
 
 test('an appended malformed completion invalidates a cached pass for the same reference',async()=>{
   await withProduct(current,async(root,api)=>{
