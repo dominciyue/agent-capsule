@@ -84,6 +84,7 @@
     "check:static": "tsc --noEmit && bun scripts/check-session-format-docs.ts && bun scripts/check-public-docs.ts && bun scripts/check-public-paths.ts",
     "test:corpus": "bun scripts/test.ts --corpus",
     "benchmark:ir": "bun --no-env-file benchmark/ir/run.ts",
+    "benchmark:ir:invariants": "bun --no-env-file benchmark/ir/invariants.ts",
     "benchmark:ir:compare": "bun --no-env-file benchmark/ir/compare.ts",
     "benchmark:ir:live": "bun --no-env-file benchmark/ir/live/run.ts",
     "benchmark:ir:display": "bun --no-env-file benchmark/ir/live/display.ts",

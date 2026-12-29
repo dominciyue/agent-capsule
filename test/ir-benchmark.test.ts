@@ -6,6 +6,7 @@ import {processDisplays} from '../src/process-status.ts';
 import {holdout,inspectCheckpoint,restoreCheckpoint} from '../benchmark/ir/live/holdout.ts';
 import {join} from 'node:path';
 import type {RecordValue} from '../src/types.ts';
+import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {summary} from '../benchmark/ir/score.ts';
 
 test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
@@ -13,6 +14,18 @@ test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
   expect(()=>selection(['IR-000'])).toThrow();
   expect(()=>selection(['IR-001','IR-001'])).toThrow();
 });
+
+test('seeded status checks are reproducible and survive shuffled event order and a return trip',async()=>{
+  const samples=generate(42,24);
+  expect(generate(42,24)).toEqual(samples);
+  expect(generate(43,24)).not.toEqual(samples);
+  expect(new Set(samples.map(s=>s.kind)).size).toBe(12);
+  await expect(invariants(-1,12)).rejects.toThrow();
+  await expect(invariants(12,1025)).rejects.toThrow();
+  const {counts,failures}=await invariants(42,24);
+  expect(failures).toEqual([]);
+  expect(counts).toMatchObject({generated:24,measured:0,restores:24,resultChecks:624,failed:0});
+},30_000);
 
 test('IR synthetic migrations and delta bundles introduce no new gaps',async()=>{
   const home=process.env.HOME;
