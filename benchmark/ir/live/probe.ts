@@ -1,0 +1,85 @@
+import {copyFileSync,mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {messagesEvents} from '../../native-coding/messages-provider.ts';
+import {claudeProjectDirectory} from '../../../src/claude-transcript.ts';
+import {fixture,type Target} from '../fixtures.ts';
+import {product,provenance} from '../product.ts';
+import {followup,history,scenarios,type Scenario} from './scenarios.ts';
+import {readWire} from './wire.ts';
+
+function piReply(){
+  const chunk=(delta:object,finish_reason:string|null)=>'data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',
+    created:1,model:'ir-probe',choices:[{index:0,delta,finish_reason}]})+'\n\n';
+  return chunk({role:'assistant',content:'Captured.'},null)+chunk({},'stop')+'data: [DONE]\n\n';
+}
+
+// These clients only serialize the next request. They receive dummy local
+// credentials, no executable tools and a text-only response from loopback.
+async function capture(root:string,api:Awaited<ReturnType<typeof product>>,target:Target,s:Scenario){
+  const f=fixture(root,api);
+  const id=f.source('codex',history(s));
+  const {recovery:r}=f.receive(id,target);
+  const home=join(root,'home'),config=join(home,'.claude'),pi=join(home,'.pi','agent');
+  mkdirSync(pi,{recursive:true});
+  const requests:any[]=[];
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
+    if(req.method!=='POST')return new Response(null,{status:204});
+    const body=await req.json();
+    if(!Array.isArray(body.messages))return new Response('Invalid request',{status:400});
+    if(requests.length>=4)return new Response('Limit',{status:400});
+    requests.push(body.messages);
+    return new Response(target==='pi'?piReply():messagesEvents('Captured.','trial',body.model),
+      {headers:{'content-type':'text/event-stream'}});
+  }});
+  try{
+    const url='http://127.0.0.1:'+server.port;
+    const env={PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,ComSpec:process.env.ComSpec,HOME:home,USERPROFILE:home,
+      TEMP:home,TMP:home,TMPDIR:home,APPDATA:home,LOCALAPPDATA:home,NO_PROXY:'127.0.0.1,localhost',TERM:'dumb',
+      PI_CODING_AGENT_DIR:pi,PI_SKIP_VERSION_CHECK:'1',CLAUDE_CONFIG_DIR:config,CLAUDE_CODE_TMPDIR:home,
+      ANTHROPIC_API_KEY:'loopback-test-only',ANTHROPIC_BASE_URL:url,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',DISABLE_AUTOUPDATER:'1'};
+    let cmd:string[];
+    if(target==='pi'){
+      writeFileSync(join(pi,'models.json'),JSON.stringify({providers:{probe:{baseUrl:url+'/v1',api:'openai-completions',
+        apiKey:'loopback-test-only',models:[{id:'ir-probe',name:'IR Probe',reasoning:false,input:['text'],contextWindow:128000,maxTokens:512}]}}}));
+      const cli=process.env.CAPSULE_IR_PI_CLI??'pi';
+      cmd=[...(/\.m?js$/.test(cli)?['node',cli]:[cli]),'-p','--session',r.session,'--model','probe/ir-probe','--no-tools',
+        '--no-extensions','--no-mcp','--no-skills','--no-prompt-templates','--no-themes','--no-context-files',followup];
+    }else{
+      const dir=join(config,'projects',claudeProjectDirectory(r.workspace));
+      mkdirSync(dir,{recursive:true});
+      copyFileSync(r.session,join(dir,r.sessionId+'.jsonl'));
+      cmd=[process.env.CAPSULE_CLAUDE_BINARY??'claude','-p','--bare','--output-format','json','--model','claude-sonnet-4-6',
+        '--tools','','--permission-mode','dontAsk','--strict-mcp-config','--mcp-config','{"mcpServers":{}}',
+        '--disable-slash-commands','--resume',r.sessionId,followup];
+    }
+    const child=Bun.spawn(cmd,{cwd:r.workspace,env,stdin:'ignore',stdout:'pipe',stderr:'pipe',timeout:45000});
+    const [code,stdout,stderr]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
+    if(code!==0){
+      if(process.env.IR_PROBE_DIAGNOSTICS==='1')console.error((stderr||stdout).slice(0,450));
+      throw new Error(target+' resume exited '+code);
+    }
+    const matching=requests.filter(messages=>JSON.stringify(messages).includes(followup));
+    if(matching.length!==1)throw new Error(target+' expected one continuation, received '+matching.length);
+    const entries=readWire(matching[0]);
+    if(entries.length!==(s.id.startsWith('child-')?2:s.rows.length?1:0))throw new Error('Wrong command count in provider request');
+    return {id:s.id,entries};
+  }finally{server.stop(true);}
+}
+
+if(import.meta.main){
+  const [checkout,target,...ids]=process.argv.slice(2);
+  if(target!=='pi' && target!=='claude')throw new Error('Unknown client');
+  const directory=resolve(checkout),environment=provenance(directory);
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'capsule-wire-')));
+  try{
+    const home=join(root,'home');
+    mkdirSync(home);
+    Object.assign(process.env,{HOME:home,USERPROFILE:home,CAPSULE_HOME:join(home,'.capsule'),CODEX_HOME:join(home,'.codex'),
+      CLAUDE_CONFIG_DIR:join(home,'.claude'),PI_CODING_AGENT_DIR:join(home,'.pi'),CAPSULE_NO_UPDATE_CHECK:'1'});
+    for(const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','GIT_COMMON_DIR','CAPSULE_PI_RUNTIME','CAPSULE_DSH_RUNTIME'])delete process.env[name];
+    const api=await product(directory),trials=[];
+    for(const s of scenarios)if(!ids.length || ids.includes(s.id))trials.push(await capture(join(root,s.id),api,target,s));
+    console.log(JSON.stringify({environment,target,trials}));
+  }finally{rmSync(root,{recursive:true,force:true});}
+}

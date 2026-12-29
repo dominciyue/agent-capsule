@@ -85,6 +85,7 @@
     "test:corpus": "bun scripts/test.ts --corpus",
     "benchmark:ir": "bun --no-env-file benchmark/ir/run.ts",
     "benchmark:ir:compare": "bun --no-env-file benchmark/ir/compare.ts",
+    "benchmark:ir:live": "bun --no-env-file benchmark/ir/live/run.ts",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",
     "preinstall": "node scripts/check-platform.cjs",
