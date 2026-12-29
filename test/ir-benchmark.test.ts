@@ -9,6 +9,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import type {RecordValue} from '../src/types.ts';
 import {generate,invariants} from '../benchmark/ir/invariants.ts';
 import {appendMatrix,timeline} from '../benchmark/ir/append.ts';
+import {decodeManifest,encodeManifest} from '../benchmark/ir/manifest-delta.ts';
 import {summary} from '../benchmark/ir/score.ts';
 import {compareInputs,inputs,inputNote} from '../benchmark/ir/validation-scope.ts';
 import {scopeMatrix} from '../benchmark/ir/workspace.ts';
@@ -66,7 +67,28 @@ test('append, fork, context edit and same-size rewrite agree with uncached captu
   expect(results.every(r=>r.unchangedCache==='hit'&&r.changedCache==='miss')).toBe(true);
   expect(results.every(r=>r.transferred<r.reachable&&r.fullBytes>r.deltaBytes)).toBe(true);
   expect(results[3].baseBytes).toBe(results[3].resultBytes);
+  for(const r of results){
+    expect(r.manifest.estimatedDeltaBytes).toBeLessThanOrEqual(r.deltaBytes);
+    expect(r.manifest.manifestBytes).toBeGreaterThan(0);
+  }
 },45_000);
+
+test('manifest experiment reproduces canonical bytes and rejects stale bases, corrupt spans and new target IDs',async()=>{
+  await withProduct(current,async(root,api)=>{
+    const f=fixture(root,api);
+    const a=f.source('codex',tools(command('first',0))),b=f.source('codex',tools(command('second',3)));
+    const base=f.store.get(a),target=f.store.get(b),patch=encodeManifest(base,target);
+    expect(decodeManifest(base,patch,b).equals(target)).toBe(true);
+    expect(decodeManifest(base,encodeManifest(base,base),a).equals(base)).toBe(true);
+    expect(()=>decodeManifest(target,patch,b)).toThrow();
+    expect(()=>decodeManifest(base,patch,a)).toThrow();
+    for(const edit of [{head:-1},{tail:1.5},{head:99},{insert:['invalid']},{insert:[]}]){
+      const p=JSON.parse(patch.toString());
+      Object.assign(p.messages,edit);
+      expect(()=>decodeManifest(base,Buffer.from(JSON.stringify(p)),b)).toThrow();
+    }
+  });
+},30_000);
 
 test('an appended malformed completion invalidates a cached pass for the same reference',async()=>{
   await withProduct(current,async(root,api)=>{

@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {content,fixture,jsonl,piRows,sessionId,stamp,type Fixture} from './fixtures.ts';
 import {current,provenance} from './product.ts';
 import {withProduct} from './run.ts';
+import {estimateManifest} from './manifest-delta.ts';
 
 export const changes=['append','fork','edit','rewrite'] as const;
 export type Change=typeof changes[number];
@@ -69,12 +70,13 @@ async function observe(f:Fixture,size:number,padding:number,change:Change){
   if(again.image!==second.image)throw new Error('Inconsistent repeated delta');
   const shared=new Set(before.view.messages),blocks=new Set(before.native);
   const fullBytes=statSync(full).size,deltaBytes=statSync(delta).size;
+  const manifest=estimateManifest(store.get(first.image),store.get(second.image),second.image,deltaBytes);
   return {size,padding,change,baseBytes:Buffer.byteLength(prefix),resultBytes:statSync(session).size,addedMessages:added.length,
     activeMessages:active.length,sharedMessages:image.view.messages.filter(id=>shared.has(id)).length,
     nativeBlocks:image.native.length,sharedBlocks:image.native.filter(k=>blocks.has(k)).length,
     unchangedCache:repeated.sessionCache,changedCache:second.sessionCache,
     reachable:complete.reachableObjects,transferred:difference.transferredObjects,fullBytes,deltaBytes,
-    ratio:deltaBytes/fullBytes,initialMs,unchangedMs,changedMs,freshMs,fullMs,deltaMs,applyMs};
+    ratio:deltaBytes/fullBytes,initialMs,unchangedMs,changedMs,freshMs,fullMs,deltaMs,applyMs,manifest};
 }
 
 export async function appendMatrix(size:number,padding:number,selection:readonly Change[]=changes){
@@ -94,7 +96,8 @@ if(import.meta.main){
     if(v.help)console.log('bun run benchmark:ir:append [--size EVEN] [--padding BYTES] [--change append|fork|edit|rewrite] [--output NEW.json]');
     else{
       const output=v.output?resolve(v.output):undefined;
-      const evaluator=createHash('sha256').update(readFileSync(import.meta.path,'utf8').replaceAll('\r\n','\n')).digest('hex');
+      const input=[import.meta.path,join(import.meta.dir,'manifest-delta.ts')].map(p=>readFileSync(p,'utf8').replaceAll('\r\n','\n'));
+      const evaluator=createHash('sha256').update(input.join('\0')).digest('hex');
       const report={format:'capsule-ir-append/v1',environment:provenance(current),evaluator,
         rows:await appendMatrix(Number(v.size),Number(v.padding),v.change as Change[]|undefined)};
       if(output)writeFileSync(output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
