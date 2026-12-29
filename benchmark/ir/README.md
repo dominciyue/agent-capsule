@@ -1,0 +1,66 @@
+# Capsule IR Benchmark
+
+Use this offline suite to compare how two versions of Capsule preserve evidence during a handoff. Each case supplies synthetic native records or a capture fixture, a destination and an independent expectation. The runner exercises real saves, projections, restores and bundle imports in temporary directories. It never issues a model request, executes a historical command or registers a desktop session.
+
+## Run
+
+Use Bun 1.4.5 and Node 24. Follow the [build instructions](../../CONTRIBUTING.md#build-on-windows-linux-or-macos) in each trusted checkout first. Rebuild after changing a projector. Run these commands from the repository root.
+
+```sh
+bun run benchmark:ir --list
+bun run benchmark:ir --case IR-003 --case IR-009 --check
+bun run benchmark:ir --json
+bun run benchmark:ir --output baseline.json
+bun --no-env-file test test/ir-scoring.test.ts test/ir-benchmark.test.ts
+```
+
+Normal runs print the outcome of each case and return 0 when the suite completes. Use `--check` to return 1 if any expectation is unmet. Invalid input or an incomplete run returns 2. A report is written only after the selected cases finish. Choose a new file each time. The runner refuses to overwrite files.
+
+## Compare two software versions
+
+Use the same runner for both measurements. Pass the path to a second, already built, trusted Git checkout with the same runtime pins. It can predate this benchmark. The runner imports that checkout's TypeScript modules, so it executes code from that directory with local permissions. Use a separate invocation per version.
+
+```sh
+bun run benchmark:ir --checkout ../capsule-base --output before.json
+bun run benchmark:ir --checkout ../capsule-candidate --output after.json
+bun run benchmark:ir:compare --base before.json --candidate after.json
+```
+
+The comparison prints JSON with individual regressions, improvements, remaining failures and measurement deltas. A passing check that starts failing returns 1 even if a different check improves. No new regressions returns 0. Incompatible or inconsistent reports return 2. A missing case or changed expectation cannot silently improve the score. Comparisons require matching case and check sets, evaluator fingerprint, runtime pins, platform, architecture and Bun version.
+
+The report records the tested revision, dirty flag, source digest, worker digest and evaluator digest. The source digest covers JS and TypeScript in `src` and `integrations`. The worker digest covers the built capture worker and Pi projector. The evaluator digest comes from the runner checkout, including the native transcript reader. Text digests normalize CRLF. Use clean checkouts for published comparisons. Keep local reports outside Git unless reviewed for publication.
+
+## What is measured
+
+| Cases | Evidence and expected behavior |
+| --- | --- |
+| IR-001–004 | Codex to Pi and Claude Code. Single-variable changes to child exit codes, native command-end events and stdout. Check outcome distinctions, explicit flags, command order and paired results. |
+| IR-005–008 | Compare ordered authored turns including corrections, prohibitions, repeated prompts and ambient input. IR-007 also checks Codex replay and DSH. |
+| IR-009–011 | Verify Pi ancestry and edits against hand-authored expectations. A Codex compaction must survive as hidden Pi context without adding an authored turn. |
+| IR-012 | A fresh restore must recover the captured file. Attaching with `skip-workspace` must preserve the receiver's different version. |
+| IR-013–014 | Return to Codex through Pi or Claude, check archive bytes and recaptured results, then test authored dialogue across Codex → Pi → Claude → Codex. |
+| IR-015–016 | Import a bundle twice. Compare full projection with delta import after linear and branched appends, including the expected active turns. The delta check tests object transport. It makes no assumption that the parser supports incremental capture. |
+| IR-017–018 | Keep a private terminal as historical data. Derive a one-turn text share and scan the complete reachable object graph for an excluded marker. |
+| IR-019 | Compare 64-byte and 1 MiB tool outputs. Report bundle, Native and View message bytes. Check Pi output exactly. Temporary path lengths can affect total bytes, so prefer the within-run difference. |
+| IR-020 | Use an explicit Pi registry capture to vary whether the same read call is custom or built in. Inspect DSH arguments and the conversion receipt. |
+
+[Scoring](score.ts) compares declared observations with fixture expectations. A paired difference is necessary to distinguish known and unknown results. Additional checks reject contradictory structured exit evidence. Arbitrary prose is not interpreted. Outcome readers inspect result text, error flags and structured status. IDs or timestamps never count as evidence of success. A process exit alone cannot establish completion of a business task.
+
+The [native reader](../../test/regression-corpus/native-surface.ts) reads the target file independently of recapture. Use the [migration benchmark](../README.md) for actual next requests, sandboxed tool execution and live task quality. The cases here deliberately target defects. Their failure fraction does not estimate a user's migration failure rate.
+
+## Baseline and CI
+
+In a Windows run against `79057c9`, 16 of 110 checks across 20 cases were unmet. All 16 were in four scenarios.
+
+| Case | Unmet | Observation |
+| --- | ---: | --- |
+| IR-001 | 4 | Missing and null exit codes collapse to the same target result as zero. |
+| IR-002 | 5 | Three distinct native inputs produce one View outcome. Neither target distinguishes zero from absent or flags the failure. |
+| IR-004 | 3 | An error marker inside stdout changes the View and both target error flags. |
+| IR-013 | 4 | After returning to Codex, unknown and zero collapse and the structured failure flag is lost. |
+
+[Unit tests](../../test/ir-scoring.test.ts) check the evaluator with duplicate, missing, invented, reordered and contradictory records. The [integration gate](../../test/ir-benchmark.test.ts) permits only the exact known failing check keys and observations. It allows improvements. Remove each allowance in the same change that fixes the defect. Strict mode keeps reporting all gaps independently of CI.
+
+## Add a case
+
+Choose the next stable ID in [cases.ts](cases.ts). Start with the smallest synthetic contrast and a control. Specify the observation point, the expected facts and the forbidden changes. Keep case IDs and check keys stable across product revisions. Include at least one adverse mutation for new scoring logic. Build inputs from invented data in [fixtures.ts](fixtures.ts), with no personal paths or real sessions. Check both the expected receiver behavior and the evidence that must remain in the archive, when applicable. Re-run both measurements whenever the evaluator changes.

@@ -83,6 +83,8 @@
     "check": "bun run check:static && bun scripts/test.ts --check",
     "check:static": "tsc --noEmit && bun scripts/check-session-format-docs.ts && bun scripts/check-public-docs.ts && bun scripts/check-public-paths.ts",
     "test:corpus": "bun scripts/test.ts --corpus",
+    "benchmark:ir": "bun --no-env-file benchmark/ir/run.ts",
+    "benchmark:ir:compare": "bun --no-env-file benchmark/ir/compare.ts",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",
     "preinstall": "node scripts/check-platform.cjs",

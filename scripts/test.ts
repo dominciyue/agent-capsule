@@ -11,7 +11,7 @@ const mode=windows && (requested==='--all'||requested==='--check') ? '--unit'
 if(mode==='--unit'){
   // Only synthetic, in-memory or read-only cases. A new integration test
   // must never start running against the developer's profile by discovery.
-  const cases=['native-replay','pi-roam-durable','claude-string-blob','source-only-tool-history','session-format-docs','cli-ui'];
+  const cases=['native-replay','pi-roam-durable','claude-string-blob','source-only-tool-history','session-format-docs','cli-ui','ir-scoring'];
   const paths=cases.map(name=>'./test/'+name+'.test.ts');
   const result=Bun.spawnSync([process.execPath,'--no-env-file','test',...paths],{cwd:root,stdio:['inherit','inherit','inherit']});
   process.exit(result.exitCode??1);

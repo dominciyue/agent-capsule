@@ -1,5 +1,7 @@
 # Agent Capsule migration benchmark
 
+For offline checks of tool outcomes, active branches, author attribution, repeated transfers and sharing, see the [Capsule IR Benchmark](ir/README.md). It can compare two built checkouts using the same synthetic fixtures and evaluator.
+
 The maintained suite contains 20 original questions from Letta Context-Bench, with their original synthetic filesystem data. Every question is exercised through Pi → Pi, Pi → DSH, DSH → Pi and DSH → DSH. The coordinator captures and restores real harness sessions through the Agent Capsule CLI.
 
 ## Source and difficulty
