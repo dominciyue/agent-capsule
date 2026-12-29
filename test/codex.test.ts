@@ -116,7 +116,8 @@ test('Codex omitted failure annotations retain only the bound error bit and defe
   const read=(row:RecordValue,end?:RecordValue)=>commandResults([meta(),commandCall('x'),row,...(end?[end]:[])])[0];
   expect(read(omitted)).toMatchObject({isError:true,details:{processStatus:{state:'unknown',source:'not-recorded'}}});
   expect(read(commandOutput('x','[omitted]')).isError).toBe(false);
-  for(const extra of [{version:2},{callId:'other'},{code:0},{state:'exited'},{exitCode:17}]){
+  const invalid:RecordValue[]=[{version:2},{callId:'other'},{code:0},{state:'exited'},{exitCode:17}];
+  for(const extra of invalid){
     expect(read({...omitted,capsuleOmittedError:{...annotation,...extra}}).isError).toBe(false);
   }
   expect(read({...commandOutput('x','real output'),capsuleOmittedError:annotation}).isError).toBe(false);
