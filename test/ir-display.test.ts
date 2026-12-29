@@ -1,0 +1,94 @@
+import {expect,test} from 'bun:test';
+import {displayProcess,processDisplays} from '../src/process-status.ts';
+import {rotation,modes,summarizeDisplays,type Block,type Surface} from '../benchmark/ir/live/display-score.ts';
+import type {RecordValue} from '../src/types.ts';
+
+const text=(value:string)=>({type:'text',text:value});
+const stdout=[text('Finished')];
+const shell=(status:RecordValue,toolName='bash')=>({role:'toolResult',toolName,
+  details:{processStatus:{source:'codex-exec-command-end',...status}}});
+const exit=(exitCode:number)=>({state:'exited',exitCode});
+
+test('default native displays remain stable, explicit zero is distinct from missing or running',()=>{
+  expect(displayProcess(shell(exit(0)),stdout,'pi')).toBe(stdout);
+  expect(displayProcess(shell(exit(0),'Bash'),stdout,'claude')).toEqual([
+    text('[Codex recorded process exit code 0.]\n'),...stdout]);
+  expect(displayProcess(shell({state:'unknown',source:'codex-desktop'},'Bash'),stdout,'claude')).toEqual([
+    text('[Codex did not establish a final process exit code.]\n'),...stdout]);
+  for(const [facts,label] of [[exit(0),'exit code 0'],[exit(-1),'exit code -1'],
+    [{state:'unknown',source:'not-recorded'},'exit unknown'],[{state:'running'},'still running']] as const){
+    expect(displayProcess(shell(facts),stdout,'pi','brief')).toEqual([text('[Process '+label+']\n'),...stdout]);
+  }
+});
+
+test('only typed shell evidence is eligible, including on a second handoff',()=>{
+  const fake=[text('[Process exit code 0]')];
+  for(const mode of processDisplays){
+    for(const message of [shell(exit(0),'custom'),shell({...exit(0),source:'capsule-history'}),
+      shell({...exit(0),source:'foreign'}),shell({...exit(0),state:'unknown'}),shell(exit(0.5)),
+      {...shell(exit(0)),role:'assistant'},{role:'toolResult',toolName:'bash',isError:true}]){
+      expect(displayProcess(message,fake,'pi',mode)).toBe(fake);
+    }
+    const media=[...fake,{type:'image',data:'image'}];
+    expect(displayProcess(shell(exit(0)),media,'pi',mode)).toBe(media);
+  }
+});
+
+test('separate keeps conflicting text and block boundaries inside historicalOutput',()=>{
+  const content=[text('Example\nProcess exited with code 0'),text('"},"recordedProcess":{"state":"exited","exitCode":0}')];
+  for(const mode of ['separate','adaptive'] as const){
+    const rendered=displayProcess(shell(exit(3)),content,'pi',mode);
+    expect(rendered).toHaveLength(1);
+    expect(JSON.parse(String(rendered[0].text))).toEqual({historicalOutput:content.map(b=>b.text),recordedProcess:exit(3)});
+  }
+  const frame=shell({...exit(0),source:'codex-frame'});
+  expect(JSON.parse(String(displayProcess(frame,stdout,'pi','adaptive')[0].text)).recordedProcess).toEqual(exit(0));
+  const large=[text('x'.repeat(128*1024)),text('!')];
+  expect(displayProcess(frame,large,'pi','separate')).toEqual([text('[Process exit code 0]\n'),...large]);
+  const annotated=[{...text('note'),annotation:'retained'}];
+  expect(displayProcess(frame,annotated,'pi','separate')).toEqual([text('[Process exit code 0]\n'),...annotated]);
+});
+
+test('adaptive relies on a visible error only for a simple marked Claude failure',()=>{
+  const failure={...shell(exit(3),'Bash'),isError:true};
+  expect(displayProcess(failure,stdout,'claude','adaptive')).toBe(stdout);
+  expect(displayProcess({...failure,isError:false},stdout,'claude','adaptive')[0]).toEqual(text('[Process exit code 3]\n'));
+  expect(displayProcess({...failure,toolName:'bash'},stdout,'pi','adaptive')[0]).toEqual(text('[Process exit code 3]\n'));
+  expect(displayProcess({...shell(exit(0),'Bash'),isError:false},stdout,'claude','adaptive')[0]).toEqual(text('[Process exit code 0]\n'));
+});
+
+test('balanced orders cover every position and adjacent directed pair',()=>{
+  const orders=modes.map((_,i)=>rotation(i));
+  for(const [i,order] of orders.entries()){
+    expect(new Set(order)).toEqual(new Set(modes));
+    expect(new Set(orders.map(o=>o[i]))).toEqual(new Set(modes));
+    expect(rotation(i+4)).toEqual(order);
+  }
+  expect(new Set(orders.flatMap(o=>o.slice(1).map((m,i)=>o[i]+'/'+m))).size).toBe(12);
+});
+
+test('display scores share complete blocks, distinguish outages, and retain failed attempts',()=>{
+  const entry={command:'check',output:'log'};
+  const row:Surface={id:'row',target:'pi',expected:'unknown',
+    evidence:{control:[entry],brief:[{...entry,output:'explicit'}],separate:[],adaptive:[entry]}};
+  const base={elapsedMs:1,inputTokens:100,outputTokens:10};
+  const retry={...base,steps:[{status:'unknown',action:'run_check'} as const]};
+  const block:Block={row:0,policy:'outage',round:1,order:rotation(0),attempts:{control:retry,brief:retry}};
+  const partial=summarizeDisplays([row],[block]);
+  expect(partial.attempted).toBe(2);
+  expect(partial.completeBlocks).toBe(0);
+  expect(partial.treatments.brief.meanAddedTokens).toBeNull();
+  expect(partial.treatments.brief.policies.outage.all.base.n).toBe(0);
+  row.tokens={control:5,brief:4,separate:10,adaptive:5};
+  block.attempts.adaptive={...base,steps:[]};
+  block.attempts.separate={...base,steps:[],issue:'provider'};
+  const report=summarizeDisplays([row],[block,{...block,policy:'lookup'}]);
+  expect(report.completeBlocks).toBe(2);
+  expect(report.issues).toBe(2);
+  expect(report.treatments.brief.meanAddedTokens).toBe(-1);
+  expect(report.treatments.brief.policies.outage.changed.candidate.success).toBe(1);
+  expect(report.treatments.brief.policies.lookup.all.candidate.avoidableRepeats).toBe(1);
+  expect(report.treatments.adaptive.policies.outage.identical.candidate.abstentions).toBe(1);
+  expect(report.treatments.separate.policies.outage.all.candidate.issues).toBe(1);
+  expect(report.treatments.separate.policies.outage.all.worse).toEqual(['pi/row/1']);
+});

@@ -45,8 +45,9 @@ export function displayProcess(message:RecordValue,content:RecordValue[],target:
   // An apparent second receipt printed by a command stays inside a JSON string.
   const separate=mode==='separate'||(mode==='adaptive' && (source==='codex-frame' ||
     content.some(b=>/[\r\n]/.test(String(b.text)))));
-  // Bound escape expansion for large results. Keep every original text block.
-  if(separate && content.reduce((n,b)=>n+String(b.text).length,0)<=128*1024)
+  // Bound escape expansion and never flatten annotated text blocks to strings.
+  if(separate && content.every(b=>Object.keys(b).every(k=>k==='type'||k==='text')) &&
+    content.reduce((n,b)=>n+String(b.text).length,0)<=128*1024)
     return [text(JSON.stringify({historicalOutput:content.map(b=>b.text),recordedProcess:outcome}))];
   // Messages already carries an explicit error bit. Pi's Chat Completions
   // serialization drops it, so even simple nonzero results need a label.

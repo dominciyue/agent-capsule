@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {cases} from './cases.ts';
 import {fixture} from './fixtures.ts';
-import {current,product,provenance} from './product.ts';
+import {current,product,provenance,type Product} from './product.ts';
 import {recorder,summary,type Result} from './score.ts';
 
 export function selection(ids:string[]=[]){
@@ -15,8 +15,7 @@ export function selection(ids:string[]=[]){
 
 // Run sequentially. The environment override belongs only to this process and
 // its projection worker. Restore every previous binding even on a failed case.
-export async function exercise(directory:string,ids?:string[]) {
-  const selected=selection(ids);
+export async function withProduct<T>(directory:string,run:(root:string,api:Product)=>Promise<T>) {
   const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'capsule-ir-')));
   const home=join(root,'home');
   const env:Record<string,string>={HOME:home,USERPROFILE:home,CAPSULE_HOME:join(home,'.capsule'),
@@ -29,7 +28,16 @@ export async function exercise(directory:string,ids?:string[]) {
     mkdirSync(home);
     for(const key of ignore)delete process.env[key];
     Object.assign(process.env,env);
-    const api=await product(directory);
+    return await run(root,await product(directory));
+  }finally{
+    for(const [key,value] of before)if(value===undefined)delete process.env[key];else process.env[key]=value;
+    rmSync(root,{recursive:true,force:true});
+  }
+}
+
+export async function exercise(directory:string,ids?:string[]) {
+  const selected=selection(ids);
+  return withProduct(directory,async(root,api)=>{
     const results:Result[]=[];
     for(const scenario of selected){
       const {result,check}=recorder(scenario.id,scenario.title);
@@ -40,10 +48,7 @@ export async function exercise(directory:string,ids?:string[]) {
       }catch(error){throw new Error(scenario.id+' could not complete',{cause:error});}
     }
     return results;
-  }finally{
-    for(const [key,value] of before)if(value===undefined)delete process.env[key];else process.env[key]=value;
-    rmSync(root,{recursive:true,force:true});
-  }
+  });
 }
 
 async function main() {

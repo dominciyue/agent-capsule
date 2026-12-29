@@ -1,6 +1,8 @@
 import {expect,test} from 'bun:test';
 import {current} from '../benchmark/ir/product.ts';
-import {exercise,selection} from '../benchmark/ir/run.ts';
+import {exercise,selection,withProduct} from '../benchmark/ir/run.ts';
+import {fixture,outcome,outcomes,parallel,targets,tools} from '../benchmark/ir/fixtures.ts';
+import {processDisplays} from '../src/process-status.ts';
 import {summary} from '../benchmark/ir/score.ts';
 
 test('IR selection is stable and rejects unknown or duplicate scenarios',()=>{
@@ -26,3 +28,44 @@ test('IR runner restores the previous home when a checkout cannot be loaded',asy
   await expect(exercise(import.meta.dir,['IR-007'])).rejects.toThrow();
   expect([process.env.HOME,process.env.CODEX_HOME,process.env.CAPSULE_HOME]).toEqual(before);
 });
+
+test('experimental displays preserve both child outcomes across save, load and another handoff',async()=>{
+  await withProduct(current,async(root,api)=>{
+    const f=fixture(root,api);
+    const source=f.source('codex',tools(parallel(3)));
+    const statuses=(id:string)=>f.view(id).filter(m=>m.role==='toolResult').map(m=>outcome(m));
+    const original=statuses(source);
+    for(const target of targets){
+      const control=outcomes(target,f.receive(source,target).rows);
+      expect(control.map(b=>b.text)).toEqual(['build log','test log']);
+      for(const processDisplay of processDisplays){
+        const received=f.receive(source,target,{processDisplay});
+        const shown=outcomes(target,received.rows);
+        expect(shown.map(b=>b.error)).toEqual([false,true]);
+        const labels=shown.map(b=>b.text);
+        if(processDisplay==='separate'){
+          expect(labels.map(s=>JSON.parse(s))).toEqual([0,3].map((exitCode,i)=>({
+            historicalOutput:[control[i].text],recordedProcess:{state:'exited',exitCode}})));
+        }else{
+          expect(labels[0]).toContain('[Process exit code 0]');
+          if(target==='claude' && processDisplay==='adaptive')expect(labels[1]).toBe('test log');
+          else expect(labels[1]).toContain('[Process exit code 3]');
+        }
+        const recaptured=received.recapture();
+        const roundTrip=f.receive(recaptured,'codex').recapture();
+        // Cross-client projection can add an imported-failure notice to
+        // individual text blocks and use its own newline delimiters.
+        const visible=(text:string)=>text.replace(/\[Imported (?:pi bash|claude Bash|codex exec_command) failure\]\n/g,'').replace(/\n\n/g,'\n');
+        expect(statuses(recaptured).map(b=>b.text)).toEqual(labels);
+        for(const id of [recaptured,roundTrip]){
+          const jobs=statuses(id);
+          expect(jobs.map(b=>[b.state,b.exit])).toEqual([['exited',0],['exited',3]]);
+          expect(jobs.map(b=>visible(b.text))).toEqual(labels);
+        }
+        const again=f.receive(roundTrip,target,{processDisplay});
+        expect(outcomes(target,again.rows).map(b=>visible(b.text))).toEqual(labels);
+      }
+    }
+    expect(statuses(source)).toEqual(original);
+  });
+},60_000);
