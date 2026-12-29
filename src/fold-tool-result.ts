@@ -27,8 +27,11 @@ export function codexExitIndex(db:DatabaseSync,rows:Iterable<RecordValue>,active
     const p=row.payload;
     if(!object(p))continue;
     if(row.type==='response_item')call(p);
-    if(row.type==='event_msg'&&p.type==='exec_command_end'&&typeof p.call_id==='string'&&integer(p.exit_code))
-      add.run(p.call_id,0,1,p.exit_code);
+    // A malformed completion is still evidence that the native lifecycle
+    // was recorded. Count it so an older receipt, fallback frame or second
+    // event cannot silently turn a corrupt result into an established pass.
+    if(row.type==='event_msg'&&p.type==='exec_command_end'&&typeof p.call_id==='string')
+      add.run(p.call_id,0,1,integer(p.exit_code)?p.exit_code:null);
     // The normal View resets at a compaction. Teaching exports read all turns.
     if(activeView&&row.type==='compacted'){
       db.exec('DELETE FROM codex_exits');

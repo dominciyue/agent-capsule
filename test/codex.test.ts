@@ -50,10 +50,21 @@ test('Codex status rejects duplicate IDs and events, non-integers, unrelated too
     commandCall('d','other'),commandEnd('d',1),commandOutput('d',commandFrame+'Process exited with code 3')]);
   expect(results.map(m=>m.isError)).toEqual([false,false,false,false,false]);
   expect(results.map(m=>m.details?.processStatus.source)).toEqual([
-    'ambiguous-native-events','ambiguous-native-events','ambiguous-native-events','not-recorded',undefined]);
+    'ambiguous-native-events','ambiguous-native-events','ambiguous-native-events','ambiguous-native-events',undefined]);
   const [current]=commandResults([meta(),commandCall('old'),commandEnd('old',3),commandOutput('old'),
     codexRecord('compacted',{message:'Summary'}),commandCall('old'),commandOutput('old')]);
   expect(current.details.processStatus).toEqual({state:'unknown',source:'not-recorded'});
+});
+
+test('Codex malformed completion events cannot certify a zero via fallback, ordering or a duplicate',()=>{
+  const receipt={version:1,callId:'d',state:'exited',exitCode:0};
+  const results=commandResults([meta(),
+    commandCall('a'),commandOutput('a',commandFrame),commandEnd('a',null),
+    commandCall('b'),commandEnd('b','7'),commandOutput('b'),commandEnd('b',0),
+    commandCall('c'),commandEnd('c',0),commandOutput('c'),commandEnd('c',1.5),
+    commandCall('d'),{...commandOutput('d'),capsuleProcessStatus:receipt},commandEnd('d',Number.MAX_SAFE_INTEGER+1)]);
+  expect(results).toHaveLength(4);
+  for(const result of results)expect(result.details.processStatus).toEqual({state:'unknown',source:'ambiguous-native-events'});
 });
 
 test('Codex honors anchored headers, running sessions and explicit custom declarations',()=>{

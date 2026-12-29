@@ -9,7 +9,7 @@ import type {RecordValue} from '../../src/types.ts';
 import type {ProcessDisplay} from '../../src/process-status.ts';
 
 type Expected=number|'running'|'unknown';
-type Example={id:string;kind:string;body:string;expected:Expected;events:(number|string)[]};
+type Example={id:string;kind:string;body:string;expected:Expected;events:(number|string|null)[]};
 const kinds=['typed-zero','typed-nonzero','typed-negative','missing','conflict','duplicate','malformed','running',
   'framed-success','framed-failure','event-over-frame','quoted-frame'] as const;
 const frame=(line:string)=>'Chunk ID: 17ee5b\nWall time: 1.3 seconds\n'+line+'\nOutput:\n';
@@ -40,7 +40,12 @@ export function generate(seed:number,size:number){
       case 'missing':return {...plain,expected:'unknown',events:[]};
       case 'conflict':return {...plain,expected:'unknown',events:[0,nonzero]};
       case 'duplicate':return {...plain,expected:'unknown',events:[0,0]};
-      case 'malformed':return {...plain,expected:'unknown',events:['0']};
+      case 'malformed':{
+        // Mix invalid and valid events and supply a plausible fallback frame.
+        // An event stream that cannot establish a unique code must stay unknown.
+        const events=[['0'],[null],[0,'7'],[1.5,0],[Number.MAX_SAFE_INTEGER+1]][Math.floor(i/kinds.length)%5];
+        return {...plain,body:frame('Process exited with code 0')+text,expected:'unknown',events};
+      }
       case 'running':return {...plain,body:frame('Process running with session ID 555')+text,expected:'running',events:[]};
       case 'framed-success':return {...plain,body:frame('Process exited with code 0')+text,expected:0,events:[]};
       case 'framed-failure':return {...plain,body:frame('Process exited with code '+nonzero).replaceAll('\n','\r\n')+text,expected:nonzero,events:[]};
