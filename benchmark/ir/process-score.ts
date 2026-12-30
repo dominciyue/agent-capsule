@@ -20,7 +20,7 @@ const failed=(s:ProcessCase)=>!!s.toolError || typeof s.expected==='number'&&s.e
 
 // This is a contract for the bounded synthetic fixtures. Compare complete text
 // blocks, including allowed host annotations, without invoking any renderer.
-function expectedText(s:ProcessCase,{host,returned,mode}:Route){
+export function expectedText(s:ProcessCase,{host,returned,mode}:Route){
   if(!host)return s.desktop?.blocks??[s.body];
   const code=s.expected,error=failed(s);
   const original=error&&!s.desktop?'[Imported codex exec_command failure]\n'+s.body:s.body;

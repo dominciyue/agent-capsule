@@ -65,6 +65,25 @@ The [strict scorer](process-score.ts) pairs each expected ID with exactly one ca
 
 Use `mismatches.results` over `counts.resultChecks` for the fraction of expected result observations with any mismatch. Each job counts once per route even if its status, code and flag all differ. `counts.failed` is the total across `mismatches.byField`, including unmatched IDs reported separately with `job: null`. It can exceed the number of expected observations. The detailed examples stop at 32 and the totals continue counting. Re-run both sides when the evaluator changes.
 
+### Process holdout
+
+The [holdout](process-holdout.ts) is a separate default-mode experiment. It keeps the original 21 cases, 119 checks and existing verification plans stable. Each round creates 20 [synthetic jobs](holdout-fixtures.ts) with unique commands. Parallel results arrive in reverse order, followed by late completions. Some jobs have identical output but differ in their import marker, receipt binding, outer error, printed expression or text block boundaries.
+
+Each job contributes nine observations. Score the source View once, then inspect each receiver file, its recaptured View, the return file in Codex and the returned View through both Pi and Claude. The [file reader](process-native.ts) checks the actual written result, including the error flag or bound receipt, before recapture. These tests use temporary profiles and do not send model requests. Only point `--checkout` at a trusted, built Git tree.
+
+```sh
+bun run benchmark:ir:holdout --checkout ../capsule-base --seed 187125961 --rounds 3 --batch-size 7 --output ../base.json
+bun run benchmark:ir:holdout --checkout ../capsule-candidate --seed 187125961 --rounds 3 --batch-size 7 --check --output ../candidate.json
+bun run benchmark:ir:holdout --base ../base.json --candidate ../candidate.json
+bun --no-env-file test test/ir-process-score.test.ts test/ir-process-holdout.test.ts
+```
+
+Use new output files. A recorded trial requires a clean product tree. The default run reports gaps without failing. With `--check`, a mismatch or unmatched record returns 1. Comparison returns 1 on a new failure even if another field improved. Invalid inputs return 2. Comparison checks the evaluator, expected job and route list, totals, inputs, runtime and pins. Change either the product or the batch size in each comparison. Reports contain failure field names and product fingerprints. They omit raw transcripts. Validation checks internal consistency and cannot authenticate recorded observations.
+
+`mismatched` counts affected job and route pairs once. `evidenceOnly` is the subset limited to process metadata, which includes missing structured state on older versions. `byField.error` counts incorrect tool error flags and `byField.output` includes changes to annotations and block boundaries. Fields can overlap. Repeated views of the same job are dependent observations. These counts cannot estimate the percentage of users who would make a wrong decision.
+
+The development seed is 724. The first held-out run uses seeds 187125961 and 3860963077, three rounds each and batch sizes 1, 7 and 32. Freeze the scorer and fixtures before measuring. After inspecting the results, treat these seeds as regression inputs and reserve fresh seeds for later evaluation.
+
 ## What is measured
 
 | Cases | Evidence and expected behavior |
