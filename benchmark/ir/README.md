@@ -61,7 +61,9 @@ bun run benchmark:ir:invariants --checkout ../capsule-candidate --seed 3356681 -
 
 Receipt fixtures mark the result as a Capsule import so that the product can validate its call ID, version and outcome. This profile tests historical facts before and after recapture. It does not measure whether a model would act on them.
 
-Use `mismatches.results` over `counts.resultChecks` for the fraction of expected result observations with any mismatch. Each job counts once per route even if its status, code and flag all differ. `counts.failed` is the total across `mismatches.byField`, including route-level result-count discrepancies. It can exceed the number of expected observations. The detailed examples stop at 32 and the totals continue counting.
+The [strict scorer](process-score.ts) pairs each expected ID with exactly one call and result. It accepts out-of-order parallel results and checks the command, name, text blocks, source, status, numeric code and independent tool error. The display contract covers only these bounded synthetic inputs. Unexpected annotations or changed block boundaries are reported as output differences even when a human might interpret the text the same way. [Mutation tests](../../test/ir-process-score.test.ts) exercise missing and duplicate IDs, swapped results, partial text, extra blocks and contradictory metadata.
+
+Use `mismatches.results` over `counts.resultChecks` for the fraction of expected result observations with any mismatch. Each job counts once per route even if its status, code and flag all differ. `counts.failed` is the total across `mismatches.byField`, including unmatched IDs reported separately with `job: null`. It can exceed the number of expected observations. The detailed examples stop at 32 and the totals continue counting. Re-run both sides when the evaluator changes.
 
 ## What is measured
 

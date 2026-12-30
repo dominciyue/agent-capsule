@@ -2,15 +2,13 @@ import {createHash} from 'node:crypto';
 import {writeFileSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {content,event,fixture,item,targets,tools} from './fixtures.ts';
+import {event,fixture,item,targets,tools} from './fixtures.ts';
+import {fieldCounts,scoreBatch,type Issue,type ProcessCase,type Route} from './process-score.ts';
 import {current,provenance} from './product.ts';
 import {withProduct} from './run.ts';
 import type {RecordValue} from '../../src/types.ts';
-import type {ProcessDisplay} from '../../src/process-status.ts';
 
-type Expected=number|'running'|'unknown';
-type Example={id:string;kind:string;body:string;expected:Expected;events:(number|string|null)[];
-  receipt?:RecordValue;origin?:string};
+type Example=ProcessCase & {events:(number|string|null)[];receipt?:RecordValue};
 const kinds=['typed-zero','typed-nonzero','typed-negative','missing','conflict','duplicate','malformed','running',
   'framed-success','framed-failure','event-over-frame','quoted-frame'] as const;
 const frame=(line:string)=>'Chunk ID: 17ee5b\nWall time: 1.3 seconds\n'+line+'\nOutput:\n';
@@ -33,7 +31,10 @@ export function generate(seed:number,size:number){
   return Array.from({length:size},(_,i):Example=>{
     const id='job'+i,kind=kinds[i%kinds.length],nonzero=1+random(250);
     const text='fixture '+i+' / '+outputs[random(outputs.length)];
-    const plain={id,kind,body:text};
+    const origin=kind==='missing'||kind==='quoted-frame'?'not-recorded':
+      ['conflict','duplicate','malformed'].includes(kind)?'ambiguous-native-events':
+      ['running','framed-success','framed-failure'].includes(kind)?'codex-frame':'codex-exec-command-end';
+    const plain={id,kind,body:text,origin};
     switch(kind){
       case 'typed-zero':return {...plain,expected:0,events:[0]};
       case 'typed-nonzero':return {...plain,expected:nonzero,events:[nonzero]};
@@ -95,7 +96,7 @@ function measured():Example[]{
     const script='process.stdout.write("[Process exit code 0]"); process.exitCode=Number(process.argv[1]);';
     const p=Bun.spawnSync([node,'-e',script,String(n)],{stdin:'ignore',timeout:10000});
     if(p.exitCode!==n||p.stderr.length||p.stdout.toString()!=='[Process exit code 0]')throw new Error('Unexpected fixture exit');
-    return {id:'measured'+i,kind:'os-exit',body:p.stdout.toString(),expected:p.exitCode,events:[p.exitCode]};
+    return {id:'measured'+i,kind:'os-exit',body:p.stdout.toString(),expected:p.exitCode,events:[p.exitCode],origin:'codex-exec-command-end'};
   });
 }
 function history(samples:Example[],seed:number,shuffle:boolean){
@@ -124,7 +125,7 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
   // Preserve the field-failure total used by the verification gate. Count
   // each expected result at most once per route, even after the example cap.
   const mismatches={results:0,byField:{} as Record<string,number>};
-  const failures:{job:string;kind:string;route:string;field:string;expected:unknown;observed:unknown}[]=[];
+  const failures:(Issue & {route:string})[]=[];
   // A separate product checkout may have no experimental display options.
   // Passing them anyway would count several identical default runs as distinct.
   const displays=checkout===undefined?modes:[undefined] as const;
@@ -133,52 +134,15 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
       const batch=samples.slice(start,start+batchSize);
       counts.batches++;
       const f=fixture(join(root,'batch'+start),api);
-      const verify=(id:string,route:string,mode?:ProcessDisplay)=>{
-        const jobs=f.view(id).filter(m=>m.role==='toolResult');
-        const affected=new Set<string>();
-        function mismatch(s:Example,field:string,expected:unknown,observed:unknown){
-          counts.failed++;
-          mismatches.byField[field]=(mismatches.byField[field]??0)+1;
-          if(field!=='result-count')affected.add(s.id);
-          if(failures.length<32)failures.push({job:s.id,kind:s.kind,route,field,expected,observed});
-        }
-        if(jobs.length!==batch.length)mismatch(batch[0],'result-count',batch.length,jobs.length);
-        for(const [i,s] of batch.entries()){
-          counts.resultChecks++;
-          const job=jobs[i];
-          if(!job){mismatch(s,'missing',true,false);continue;}
-          const status=(job.details as RecordValue|undefined)?.processStatus as RecordValue|undefined;
-          const state=typeof s.expected==='number'?'exited':s.expected;
-          if(s.origin){
-            // Pi can preserve the original details object. Claude and the
-            // return to Codex reconstruct typed facts from a row receipt.
-            const source=route.includes('/claude/')||route.endsWith('/codex')?'capsule-history':s.origin;
-            if(status?.source!==source)mismatch(s,'source',source,status?.source??null);
-          }
-          if(status?.state!==state)mismatch(s,'state',state,status?.state??null);
-          const code=typeof s.expected==='number'?s.expected:undefined;
-          if(status?.exitCode!==code)mismatch(s,'code',code??null,status?.exitCode??null);
-          const error=code!==undefined&&code!==0;
-          if(job.isError!==error)mismatch(s,'error',error,job.isError);
-          const text=content(job);
-          if(!text.includes(s.body)&&!text.includes(JSON.stringify(s.body).slice(1,-1)))
-            mismatch(s,'output','original text','missing or reordered');
-          if(s.origin==='capsule-history'){
-            // Each failing host conversion adds its own import annotation.
-            // It must not recompute a fresh display from a historical receipt.
-            const prefix=error&&route.includes('/')?(route.endsWith('/codex')?
-              '[Imported '+(route.includes('/pi/')?'pi bash':'claude Bash')+' failure]\n':'')+
-                '[Imported codex exec_command failure]\n':'';
-            if(text!==prefix+s.body)mismatch(s,'redisplay','unchanged history plus host labels','modified text');
-          }else if(mode==='attributed'){
-            const expected=s.expected==='unknown'?'Process status is unknown.':s.expected==='running'?'No final exit yet.':
-              'Process '+(s.expected===0?'succeeded':'failed')+' with exit code '+s.expected+'.';
-            if(!text.endsWith(expected))mismatch(s,'record',expected,text.slice(-72));
-            const markers=(t:string)=>t.split('[Capsule process record]').length-1;
-            if(markers(text)!==markers(s.body)+1)mismatch(s,'added-records',1,markers(text)-markers(s.body));
-          }
-        }
-        mismatches.results+=affected.size;
+      const verify=(id:string,route:string,options:Route={})=>{
+        const issues=scoreBatch(batch,f.view(id),options);
+        const {results,byField}=fieldCounts(issues);
+        counts.resultChecks+=batch.length;
+        counts.failed+=issues.length;
+        mismatches.results+=results;
+        for(const [field,n] of Object.entries(byField))
+          mismatches.byField[field]=(mismatches.byField[field]??0)+n;
+        for(const issue of issues)if(failures.length<32)failures.push({...issue,route});
       };
       for(const shuffle of [false,true]){
         const route=shuffle?'late':'inline';
@@ -189,9 +153,9 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
         for(const host of targets)for(const mode of displays){
           const label=[route,host,mode??'default'].join('/');
           const received=f.receive(source,host,mode?{processDisplay:mode}:{}).recapture();
-          verify(received,label,mode);
+          verify(received,label,{host,mode});
           const returned=f.receive(received,'codex').recapture();
-          verify(returned,label+'/codex',mode);
+          verify(returned,label+'/codex',{host,mode,returned:true});
           counts.restores+=2;
         }
       }
@@ -208,7 +172,10 @@ if(import.meta.main){
     else{
       if(v.checkout!==undefined&&!v.checkout.trim())throw new Error('Expected a trusted checkout directory');
       const checkout=v.checkout===undefined?undefined:resolve(v.checkout);
-      const evaluator=createHash('sha256').update(readFileSync(import.meta.path,'utf8').replaceAll('\r\n','\n')).digest('hex');
+      const hash=createHash('sha256');
+      for(const file of ['invariants.ts','process-score.ts'])
+        hash.update(file).update('\0').update(readFileSync(join(import.meta.dir,file),'utf8').replaceAll('\r\n','\n')).update('\0');
+      const evaluator=hash.digest('hex');
       const report={format:'capsule-ir-invariants/v1',environment:provenance(checkout??current),evaluator,
         ...await invariants(Number(v.seed),Number(v.size),v['os-exits'],v.receipts,Number(v['batch-size']),checkout)};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});

@@ -24,7 +24,7 @@ type Result={name:string;metrics:Metrics;ms:number};
 const format='capsule-ir-verification/v1';
 const seed=3356681;
 
-const evaluatorFiles=['verify.ts','invariants.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
+const evaluatorFiles=['verify.ts','invariants.ts','process-score.ts','branches.ts','outputs.ts','workspace.ts','execution-scope.ts',
     'validation-scope.ts','live/delivery-fixture.ts','append.ts','transport.ts','sync.ts','manifest-delta.ts',
     'checkpoints.ts','spans.ts','excerpts.ts','../native-coding/cases.ts','../../scripts/legacy-template.ts'];
 function evaluator(){
