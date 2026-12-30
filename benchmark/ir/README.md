@@ -84,6 +84,8 @@ Use new output files. A recorded trial requires a clean product tree. The defaul
 
 The development seed is 724. The first held-out run uses seeds 187125961 and 3860963077, three rounds each and batch sizes 1, 7 and 32. Freeze the scorer and fixtures before measuring. After inspecting the results, treat these seeds as regression inputs and reserve fresh seeds for later evaluation.
 
+The [study review](review-holdout.ts) checks the full two-seed grid across two product versions. It rejects missing runs, mismatched file labels and mixed product revisions within one arm. Both a new failure and a changed set of failed fields across batch sizes return 1. See [the first measured study](RESEARCH.md#18-do-process-outcomes-survive-changes-in-transport-and-batching) for reproduction and interpretation.
+
 ## What is measured
 
 | Cases | Evidence and expected behavior |

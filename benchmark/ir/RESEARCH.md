@@ -126,3 +126,39 @@ Four varied 1 MiB results yielded the following measured sizes. The envelope ove
 | Zstandard level 9, window log 24 | 2,265,788 | 2,265,502 |
 
 The best tested standard compressor was smaller than the best compressed envelope on 22/28 full archives. In the six remaining fixtures the custom packet saved at most 164 bytes. The comparison uses synthetic logs, one runtime and in-memory buffers. It says little about disk-level deduplication or peak streaming memory. For full transfers, benchmark standard compression on representative workloads first. For repeated updates with a verified base, manifest reuse remains the stronger candidate.
+
+## 18. Do process outcomes survive changes in transport and batching?
+
+The [process holdout](process-holdout.ts) at `a1ee8f1` froze 20 synthetic contrasts after development with seed 724. The two study seeds vary IDs, quoted output, numeric values and split locations within those families. They are held-out inputs to known failure classes. They do not represent unseen user tasks. No model, installed client or historical command ran.
+
+Each seed supplied 60 jobs. Each job had one source View and four downstream observations per receiver. The [native reader](process-native.ts) inspected the Pi or Claude file before recapture and the returning Codex file before recapture. The [View scorer](process-score.ts) separately checked the recaptured pairings, error flags, status and text blocks. Running each job alone and in reversed parallel groups of 7 or 32 changed no failed field in any of the three builds.
+
+| Product revision | Affected observations / 540 | Evidence only | Error expected, flag mismatched | Clear expected, flag mismatched | Text or block differences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Refactor base `913a661` | 516 | 294 | 111 | 12 | 204 |
+| Research product `a1ee8f1` | 282 | 126 | 84 | 18 | 144 |
+| Isolated fixes `e8366a4` | 0 | 0 | 0 | 0 | 0 |
+
+These are per-configuration counts. Both seeds and all three batch sizes produced the same totals. The 18 reports cover 9,720 observations but only 120 generated jobs, reused across versions and groupings. Evidence-only differences include missing receipt markers and structured state. An incorrect error bit and a changed body can occur on the same observation. The output field includes annotations and text block boundaries. A missing flag also counts as a mismatch. Codex return files have no independent error field and are scored on their receipt instead.
+
+The earlier research build passed the ordinary seeded suite but did not enforce the marker on imported Codex results, distinguish printed stdout from full frames or reliably reassemble split frames. It also lost some enclosing failures on return. The stricter study separates those cases. Across each matched pair, the isolated fix cleared 1,227 field differences relative to the refactor base and 645 relative to the research product. No paired field regressed. This measures stored history. Whether a resumed agent avoids repeating work still requires a separate task-level trial.
+
+### Reproduce the study
+
+Use trusted built checkouts of the base and candidate with matching pins. The original run used Windows x64, Node 24.24.0 and Bun 1.4.5. The following PowerShell example uses a new report directory. Repeat with the research checkout as the base to obtain the second comparison.
+
+```powershell
+$reports = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))).FullName
+$checkouts = @{base='../capsule-base'; candidate='../capsule-candidate'}
+foreach ($arm in $checkouts.Keys) {
+  foreach ($seed in @(187125961,3860963077)) {
+    foreach ($batch in @(1,7,32)) {
+      bun --no-env-file benchmark/ir/process-holdout.ts --checkout $checkouts[$arm] --seed $seed --rounds 3 --batch-size $batch --output "$reports/$arm-$seed-$batch.json"
+      if ($LASTEXITCODE -ne 0) { throw 'Incomplete trial' }
+    }
+  }
+}
+bun --no-env-file benchmark/ir/review-holdout.ts --base "$reports/base" --candidate "$reports/candidate" --output "$reports/study.json"
+```
+
+The review pairs fields within each job and route, checks both arms against the isolated batch and keeps each configuration separate. Use the result files with the same evaluator and fixtures. Study review checks consistency, and does not rerun a product or establish authenticity.
