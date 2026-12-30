@@ -27,7 +27,8 @@ export const deliveries=logs.flatMap(([name,group,log],i)=>{
   return [false,true].map(fixed=>({id:'delivery-'+name+'-'+Number(fixed),group,log,job,fixed,
     exit:fixed?0:1,index:i*2+Number(fixed)}));
 });
-export type Delivery=typeof deliveries[number];
+// The process holdout reuses these projects with independently generated logs.
+export type Delivery=Omit<typeof deliveries[number],'log'>&{log:string};
 export function deliveryCase(d:Delivery):typeof holdout[number]{
   const code=d.group==='missing'?undefined:d.exit;
   return {id:d.id,rows:command(d.log,code),markers:[d.log],codes:[code??'unknown'],

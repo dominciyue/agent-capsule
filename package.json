@@ -87,6 +87,7 @@
     "benchmark:ir:verify": "bun --no-env-file benchmark/ir/verify.ts",
     "benchmark:ir:invariants": "bun --no-env-file benchmark/ir/invariants.ts",
     "benchmark:ir:holdout": "bun --no-env-file benchmark/ir/process-holdout.ts",
+    "benchmark:ir:holdout:live": "bun --no-env-file benchmark/ir/live/process-trial.ts",
     "benchmark:ir:compare": "bun --no-env-file benchmark/ir/compare.ts",
     "benchmark:ir:live": "bun --no-env-file benchmark/ir/live/run.ts",
     "benchmark:ir:display": "bun --no-env-file benchmark/ir/live/display.ts",

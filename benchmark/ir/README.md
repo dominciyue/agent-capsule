@@ -86,6 +86,8 @@ The development seed is 724. The first held-out run uses seeds 187125961 and 386
 
 The [study review](review-holdout.ts) checks the full two-seed grid across two product versions. It rejects missing runs, mismatched file labels and mixed product revisions within one arm. Both a new failure and a changed set of failed fields across batch sizes return 1. See [the first measured study](RESEARCH.md#18-do-process-outcomes-survive-changes-in-transport-and-batching) for reproduction and interpretation.
 
+The [paired continuation trial](live/PROCESS.md) takes the first round of both seeds through the installed clients, real queue decisions and independent project acceptance tests. It measures repeated submissions, incorrect first actions and strict task completion separately.
+
 ## What is measured
 
 | Cases | Evidence and expected behavior |

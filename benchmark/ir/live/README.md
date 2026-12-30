@@ -8,6 +8,8 @@ The [robustness experiments](ROBUSTNESS.md) evaluate new histories, repeated mig
 
 The [delivery and workspace trials](DELIVERY.md) measure tested changes, redundant repairs, duplicate submissions and stale validation results on restored projects.
 
+The [process holdout trial](PROCESS.md) compares two product revisions on all 20 process evidence families, using one fixed model and both receiving clients.
+
 This profile measures one real agent decision after Capsule hands off a Codex validation job. It keeps the decision model fixed while varying the captured Capsule revision and the receiver that serializes the history. The [offline IR suite](../README.md) separately checks archive and View fidelity.
 
 ## Reproduce a trial
