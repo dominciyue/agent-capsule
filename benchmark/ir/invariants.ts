@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {writeFileSync,readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {content,event,fixture,item,targets,tools} from './fixtures.ts';
 import {current,provenance} from './product.ts';
@@ -105,7 +105,7 @@ function history(samples:Example[],seed:number,shuffle:boolean){
     const results=s.events.map(exit_code=>event({type:'exec_command_end',call_id:s.id,exit_code}));
     (shuffle?late:rows).push(...results);
     rows.push({...item({type:'function_call_output',call_id:s.id,output:s.body}),
-      ...(s.receipt?{capsuleProcessStatus:s.receipt}:{})});
+      ...(s.receipt?{agentGoImport:1,capsuleProcessStatus:s.receipt}:{})});
   }
   for(let i=late.length-1;i>0;i--){
     const j=random(i+1);
@@ -114,23 +114,32 @@ function history(samples:Example[],seed:number,shuffle:boolean){
   return tools([...rows,...late]);
 }
 
-export async function invariants(seed:number,size:number,osExits=false,receipts=false,batchSize=32){
+export async function invariants(seed:number,size:number,osExits=false,receipts=false,batchSize=32,checkout?:string){
   if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||!Number.isInteger(size)||size<12||size>1024)
     throw new Error('Use an unsigned 32-bit seed and 12..1024 samples');
   if(!Number.isInteger(batchSize)||batchSize<1||batchSize>128)throw new Error('Use 1..128 results per session');
   const samples=receipts?generateReceipts(seed,size):generate(seed,size);
   if(osExits)samples.push(...measured());
   const counts={generated:size,measured:samples.length-size,batches:0,restores:0,resultChecks:0,failed:0};
+  // Preserve the field-failure total used by the verification gate. Count
+  // each expected result at most once per route, even after the example cap.
+  const mismatches={results:0,byField:{} as Record<string,number>};
   const failures:{job:string;kind:string;route:string;field:string;expected:unknown;observed:unknown}[]=[];
-  await withProduct(current,async(root,api)=>{
+  // A separate product checkout may have no experimental display options.
+  // Passing them anyway would count several identical default runs as distinct.
+  const displays=checkout===undefined?modes:[undefined] as const;
+  await withProduct(checkout??current,async(root,api)=>{
     for(let start=0;start<samples.length;start+=batchSize){
       const batch=samples.slice(start,start+batchSize);
       counts.batches++;
       const f=fixture(join(root,'batch'+start),api);
       const verify=(id:string,route:string,mode?:ProcessDisplay)=>{
         const jobs=f.view(id).filter(m=>m.role==='toolResult');
+        const affected=new Set<string>();
         function mismatch(s:Example,field:string,expected:unknown,observed:unknown){
           counts.failed++;
+          mismatches.byField[field]=(mismatches.byField[field]??0)+1;
+          if(field!=='result-count')affected.add(s.id);
           if(failures.length<32)failures.push({job:s.id,kind:s.kind,route,field,expected,observed});
         }
         if(jobs.length!==batch.length)mismatch(batch[0],'result-count',batch.length,jobs.length);
@@ -169,6 +178,7 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
             if(markers(text)!==markers(s.body)+1)mismatch(s,'added-records',1,markers(text)-markers(s.body));
           }
         }
+        mismatches.results+=affected.size;
       };
       for(const shuffle of [false,true]){
         const route=shuffle?'late':'inline';
@@ -176,9 +186,9 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
         verify(source,route);
         // Mirror both event orders through every receiver and back. No
         // native client process, provider credentials or live agent required.
-        for(const host of targets)for(const mode of modes){
+        for(const host of targets)for(const mode of displays){
           const label=[route,host,mode??'default'].join('/');
-          const received=f.receive(source,host,{processDisplay:mode}).recapture();
+          const received=f.receive(source,host,mode?{processDisplay:mode}:{}).recapture();
           verify(received,label,mode);
           const returned=f.receive(received,'codex').recapture();
           verify(returned,label+'/codex',mode);
@@ -187,20 +197,23 @@ export async function invariants(seed:number,size:number,osExits=false,receipts=
       }
     }
   });
-  return {seed,batchSize,profile:receipts?'receipts':'native',counts,failures};
+  return {seed,batchSize,profile:receipts?'receipts':'native',displayModes:displays.map(m=>m??'default'),counts,mismatches,failures};
 }
 
 if(import.meta.main){
   try{
     const {values:v}=parseArgs({options:{seed:{type:'string',default:'20875'},size:{type:'string',default:'96'},
-      'os-exits':{type:'boolean'},receipts:{type:'boolean'},'batch-size':{type:'string',default:'32'},output:{type:'string'},help:{type:'boolean'}}});
-    if(v.help)console.log('bun run benchmark:ir:invariants [--seed UINT32] [--size 12..1024] [--batch-size 1..128] [--os-exits] [--receipts] [--output NEW.json]');
+      'os-exits':{type:'boolean'},receipts:{type:'boolean'},'batch-size':{type:'string',default:'32'},checkout:{type:'string'},output:{type:'string'},help:{type:'boolean'}}});
+    if(v.help)console.log('bun run benchmark:ir:invariants [--checkout TRUSTED_DIR] [--seed UINT32] [--size 12..1024] [--batch-size 1..128] [--os-exits] [--receipts] [--output NEW.json]');
     else{
+      if(v.checkout!==undefined&&!v.checkout.trim())throw new Error('Expected a trusted checkout directory');
+      const checkout=v.checkout===undefined?undefined:resolve(v.checkout);
       const evaluator=createHash('sha256').update(readFileSync(import.meta.path,'utf8').replaceAll('\r\n','\n')).digest('hex');
-      const report={format:'capsule-ir-invariants/v1',environment:provenance(current),evaluator,
-        ...await invariants(Number(v.seed),Number(v.size),v['os-exits'],v.receipts,Number(v['batch-size']))};
+      const report={format:'capsule-ir-invariants/v1',environment:provenance(checkout??current),evaluator,
+        ...await invariants(Number(v.seed),Number(v.size),v['os-exits'],v.receipts,Number(v['batch-size']),checkout)};
       if(v.output)writeFileSync(v.output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});
-      console.log(JSON.stringify({seed:report.seed,profile:report.profile,batchSize:report.batchSize,counts:report.counts,examples:report.failures.slice(0,5)},null,2));
+      console.log(JSON.stringify({seed:report.seed,profile:report.profile,displayModes:report.displayModes,
+        batchSize:report.batchSize,counts:report.counts,mismatches:report.mismatches,examples:report.failures.slice(0,5)},null,2));
       if(report.counts.failed)process.exitCode=1;
     }
   }catch(e){console.error(e);process.exitCode=2;}

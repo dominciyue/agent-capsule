@@ -167,12 +167,24 @@ test('seeded status checks are reproducible and survive shuffled event order and
   expect(counts).toMatchObject({generated:24,measured:0,restores:24,resultChecks:624,failed:0});
 },30_000);
 
+test('explicit checkout trials measure only product defaults and never silently use the runner product',async()=>{
+  for(const receipts of [false,true]){
+    const trial=await invariants(42,12,false,receipts,11,current);
+    expect(trial.displayModes).toEqual(['default']);
+    expect(trial.failures).toEqual([]);
+    expect(trial.mismatches).toEqual({results:0,byField:{}});
+    expect(trial.counts).toMatchObject({batches:2,restores:16,resultChecks:120,failed:0});
+  }
+  await expect(invariants(42,12,false,false,12,import.meta.dir)).rejects.toThrow();
+},30_000);
+
 test('historical receipts respect native evidence without re-rendering on a return trip',async()=>{
   const samples=generateReceipts(5873,24);
   expect(samples).toEqual(generateReceipts(5873,24));
   expect(new Set(samples.map(s=>s.kind)).size).toBe(12);
   expect(new Set(samples.map(s=>s.id)).size).toBe(24);
   const result=await invariants(5873,24,false,true,23);
+  expect(result.displayModes).toEqual(['default','adaptive','attributed']);
   expect(result.failures).toEqual([]);
   expect(result).toMatchObject({profile:'receipts',batchSize:23,counts:{generated:24,batches:2,restores:48,resultChecks:624,failed:0}});
 },30_000);

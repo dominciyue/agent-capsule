@@ -50,6 +50,19 @@ The comparison prints JSON with individual regressions, improvements, remaining 
 
 The report records the tested revision, dirty flag, source digest, worker digest and evaluator digest. The source digest covers JS and TypeScript in `src` and `integrations`. The worker digest covers the built capture worker and Pi projector. The evaluator digest comes from the runner checkout, including the native transcript reader. Text digests normalize CRLF. Use clean checkouts for published comparisons. Keep local reports outside Git unless reviewed for publication.
 
+### Seeded checks against a release candidate
+
+Use `--checkout` on both sides of a seeded comparison, even when one product is the current checkout. This loads a trusted, prebuilt product and exercises its default display only. Each sample has ten observations across inline and shuffled events, including Pi and Claude round trips. Without `--checkout`, the research build also runs the adaptive and attributed displays for 26 observations per sample. The report lists the actual `displayModes`. Compare runs with matching modes, profile, seed, batch size, sample counts, evaluator and runtime pins.
+
+```sh
+bun run benchmark:ir:invariants --checkout ../capsule-candidate --seed 3356681 --size 156 --os-exits --output ../native.json
+bun run benchmark:ir:invariants --checkout ../capsule-candidate --seed 3356681 --size 156 --os-exits --receipts --output ../receipts.json
+```
+
+Receipt fixtures mark the result as a Capsule import so that the product can validate its call ID, version and outcome. This profile tests historical facts before and after recapture. It does not measure whether a model would act on them.
+
+Use `mismatches.results` over `counts.resultChecks` for the fraction of expected result observations with any mismatch. Each job counts once per route even if its status, code and flag all differ. `counts.failed` is the total across `mismatches.byField`, including route-level result-count discrepancies. It can exceed the number of expected observations. The detailed examples stop at 32 and the totals continue counting.
+
 ## What is measured
 
 | Cases | Evidence and expected behavior |
